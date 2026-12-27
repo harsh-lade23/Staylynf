@@ -53,6 +53,16 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 ./gradlew testDebugUnitTest
 ```
 
+### Backend Local Dev (Cloudflare Workers + Hono)
+```bash
+cd backend
+cp .dev.vars.example .dev.vars
+npm install
+npm run typecheck
+npm test
+npm run dev   # starts local API on http://localhost:8787
+```
+
 ---
 
 ## 4. Secrets & Ignored Files (Never Committed to Git)

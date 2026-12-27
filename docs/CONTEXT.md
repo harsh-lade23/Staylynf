@@ -83,15 +83,15 @@
 ---
 
 ## 6. Current Status & Roadmap
-- **Active Phase:** `Phase 0C — Monorepo Refactor, Design System & CI/CD Bootstrap`
-- **Next Immediate Step:** Complete the Phase 0C checklist below piece by piece.
+- **Active Phase:** `Phase 1 — ₹0/mo Serverless Backend (Cloudflare Workers + D1 + R2)`
+- **Next Immediate Step:** Complete Phase 1 piece by piece (1.1 Bootstrap → 1.2 D1 Schema → 1.3 Auth/RBAC → 1.4 REST APIs + Deploy).
 
 | Phase | Milestone | Status |
 | :--- | :--- | :--- |
 | **Phase 0A** | Project init + Docs (`CONTEXT.md`, `ARCHITECTURE.md`, `UI_DESIGN_SPEC.md`) | **Done** |
 | **Phase 0B** | UI Design in Google Stitch + Figma Dev link + Design System tokens saved | **Done** |
-| **Phase 0C** | Multi-module monorepo refactor (`:app-owner`, `:app-tenant`, `:core:*`), `:core:designsystem` implementation, GitHub + Jira CI PR gate | **Next (In Progress)** |
-| **Phase 1** | Cloudflare Workers + D1 (decoupled schema) + R2 + Firebase Auth/FCM Backend (`backend/`) | Pending |
+| **Phase 0C** | Multi-module monorepo refactor (`:app-owner`, `:app-tenant`, `:core:*`), `:core:designsystem`, GitHub + Jira CI PR gate | **Done** |
+| **Phase 1** | Cloudflare Workers + D1 (decoupled schema) + R2 + Firebase Auth/FCM Backend (`backend/`) | **In Progress** |
 | **Phase 2** | Shared Core Modules (`model`, `database`, `network`, `sync`, `auth`, `pdf`) | Pending |
 | **Phase 3** | *StayLynf Manager* (`:app-owner`) full feature implementation | Pending |
 | **Phase 4** | *StayLynf Resident* (`:app-tenant`) full feature implementation | Pending |
@@ -99,11 +99,11 @@
 
 ---
 
-## 7. Next Phase Checklist (`Phase 0C` — Piece by Piece)
-- [x] **0C.1 — Design Access:** Figma plugin connected & verified! All 21 screen frames (`1:3` through `1:1977`) mapped into Section 2 above.
-- [x] **0C.2 — Monorepo Gradle Setup:** Refactored single `:app` into `:app-owner` (`com.nuvi.staylynf.owner`), `:app-tenant` (`com.nuvi.staylynf.tenant`), and 8 clean `:core:*` modules (`common`, `model`, `designsystem`, `auth`, `database`, `network`, `sync`, `pdf`). Updated `libs.versions.toml` with full production dependency catalog and verified dual-app debug build (`BUILD SUCCESSFUL` with Configuration Cache).
-- [x] **0C.3 — `:core:designsystem` Implementation:** Bundled offline-safe `Plus Jakarta Sans` & `Inter` TTF fonts, implemented `StayLynfTheme` (exact hex palette + dark mode + `tnum` typography + spacing + shapes), built full reusable Compose UI Kit (`StatusPill`, `StayLynfButton`, `StayLynfCard`, `MetricSummaryCard`, `StayLynfTextField`, `MoneyText`, `SyncStatusPill`, `OfflineSyncBanner`, `StayLynfBottomBar`) with previews, wired into both `:app-owner` and `:app-tenant`, and verified dual-app build (`BUILD SUCCESSFUL`).
-- [x] **0C.4 — GitHub + Jira Cloud Free CI Gate:** Initialized isolated personal Git (`harsh-lade23`), hardened `.gitignore`, created `docs/SETUP.md`, pushed `main` (`c17594e`), and added `.github/workflows/pr-check.yml` (`Jira Ticket Key Check` + `Build & Unit Test (Dual-App)`) + `.github/pull_request_template.md` on branch `chore/PG-1-add-ci-pr-gate`. *(Next: merge PR, enable `main` branch protection ruleset, and connect Jira Cloud Free).*
+## 7. Active Phase Checklist (`Phase 1` — Piece by Piece)
+- [x] **1.1 — Backend Bootstrap (`backend/`):** Cloudflare Workers + Hono + TypeScript + `wrangler.toml` (D1/R2 bindings) + `GET /api/v1/health` + Vitest tests + added `Backend Typecheck & Test` job to `.github/workflows/pr-check.yml`.
+- [ ] **1.2 — Decoupled D1 Schema & Migrations:** Drizzle SQLite schema (`users`, `properties`, `property_staff`, `floors`, `room_types`, `rooms`, `beds`, `tenancies`, `meter_readings`, `invoices`, `invoice_items`, `payments`, `complaints`, `notices`) + local D1 migrations.
+- [ ] **1.3 — Firebase JWT Auth & RBAC Middleware:** RS256 JWKS verification + `OWNER`/`WARDEN`/`TENANT` role middleware + tests.
+- [ ] **1.4 — Core v1.0 REST Endpoints + R2 Presigned Media + FCM Push + Live Deploy.**
 
 ---
 
@@ -113,3 +113,4 @@
 - **2026-12-27 (Iteration 2):** Step 0C.2 completed. Refactored project into 10-module monorepo (`:app-owner`, `:app-tenant`, `:core:{common,model,designsystem,auth,database,network,sync,pdf}`). Verified both debug APKs and all core modules compile cleanly (`BUILD SUCCESSFUL in 18s`). Note: Gradle builds use Android Studio JBR at `/Applications/Android Studio.app/Contents/jbr/Contents/Home`.
 - **2026-12-27 (Iteration 3):** Step 0C.3 completed. Built `:core:designsystem` 1:1 from `staylynf_design_system.md` (bundled `Plus Jakarta Sans` + `Inter` TTFs, `StayLynfTheme`, semantic colors, `tnum` numeric styles, and 7 reusable Compose component files with previews). Wired `StayLynfTheme` into `OwnerMainActivity` and `TenantMainActivity` and verified both APKs (`BUILD SUCCESSFUL in 24s`).
 - **2026-12-27 (Iteration 4):** Step 0C.4 implemented. Isolated personal Git identity (`harsh-lade23`, `~/.git-credentials-staylynf`, zero global config changes), hardened `.gitignore`, added `docs/SETUP.md`, pushed initial `main` commit (`c17594e`), and created PR branch `chore/PG-1-add-ci-pr-gate` with `.github/workflows/pr-check.yml` and `.github/pull_request_template.md`.
+- **2026-12-27 (Iteration 5):** PR #1 merged to `main` (`db241b4`). Started Phase 1 on branch `feat/PG-2-backend-bootstrap`: scaffolded `backend/` (Cloudflare Workers + Hono + TypeScript + Drizzle/Wrangler config + `/api/v1/health` + Vitest tests) and added `Backend Typecheck & Test` to GitHub Actions PR gate.
