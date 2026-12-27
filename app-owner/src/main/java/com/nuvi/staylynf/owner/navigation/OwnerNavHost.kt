@@ -32,6 +32,8 @@ import com.nuvi.staylynf.core.database.StayLynfDatabase
 import com.nuvi.staylynf.core.designsystem.component.BottomNavDestination
 import com.nuvi.staylynf.core.designsystem.component.StayLynfBottomBar
 import com.nuvi.staylynf.owner.ui.auth.ManagerLoginScreen
+import com.nuvi.staylynf.owner.ui.dashboard.OwnerDashboardRoute
+import com.nuvi.staylynf.owner.ui.dashboard.OwnerDashboardViewModel
 import com.nuvi.staylynf.owner.ui.onboarding.PropertySetupRoute
 import com.nuvi.staylynf.owner.ui.onboarding.PropertySetupViewModel
 import kotlinx.collections.immutable.persistentListOf
@@ -87,13 +89,13 @@ fun OwnerNavHost(
         }
 
         composable(OwnerRoutes.MAIN_SHELL) {
-            OwnerMainShell()
+            OwnerMainShell(database = database)
         }
     }
 }
 
 @Composable
-private fun OwnerMainShell() {
+private fun OwnerMainShell(database: StayLynfDatabase) {
     val destinations = remember {
         persistentListOf(
             BottomNavDestination(
@@ -135,22 +137,39 @@ private fun OwnerMainShell() {
             )
         },
     ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = "Tab: $currentTab",
-                style = MaterialTheme.typography.headlineMedium,
-            )
-            Text(
-                text = "Dashboard, Rooms, Rent & Issues coming in Steps 3.2 – 3.5",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        when (currentTab) {
+            OwnerRoutes.TAB_HOME -> {
+                val dashboardVm: OwnerDashboardViewModel = viewModel(
+                    factory = OwnerDashboardViewModel.Factory(database),
+                )
+                OwnerDashboardRoute(
+                    viewModel = dashboardVm,
+                    onOpenSettings = { /* Wired in Step 3.5 */ },
+                    onOpenRentLedger = { currentTab = OwnerRoutes.TAB_RENT },
+                    onOpenRooms = { currentTab = OwnerRoutes.TAB_ROOMS },
+                    onOpenIssues = { currentTab = OwnerRoutes.TAB_ISSUES },
+                    modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding()),
+                )
+            }
+            else -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = "Tab: $currentTab",
+                        style = MaterialTheme.typography.headlineMedium,
+                    )
+                    Text(
+                        text = "Rooms, Rent & Issues coming in Steps 3.3 – 3.5",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
     }
 }
