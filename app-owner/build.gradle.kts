@@ -3,6 +3,11 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// Apply Google Services only when local google-services.json is present (gitignored in CI PR builds)
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 android {
     namespace = "com.nuvi.staylynf.owner"
     compileSdk {

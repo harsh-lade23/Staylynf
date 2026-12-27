@@ -17,9 +17,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -31,12 +33,18 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.nuvi.staylynf.core.auth.StayLynfAuthManager
 import com.nuvi.staylynf.core.database.StayLynfDatabase
 import com.nuvi.staylynf.core.designsystem.component.BottomNavDestination
 import com.nuvi.staylynf.core.designsystem.component.StayLynfBottomBar
+import com.nuvi.staylynf.core.network.StayLynfApiService
 import com.nuvi.staylynf.core.pdf.StayLynfPdfGenerator
 import com.nuvi.staylynf.core.sync.SyncCoordinator
-import com.nuvi.staylynf.owner.ui.auth.ManagerLoginScreen
+import com.nuvi.staylynf.owner.ui.auth.AuthDestination
+import com.nuvi.staylynf.owner.ui.auth.ManagerAuthViewModel
+import com.nuvi.staylynf.owner.ui.auth.ManagerLoginRoute
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import com.nuvi.staylynf.owner.ui.dashboard.OwnerDashboardRoute
 import com.nuvi.staylynf.owner.ui.dashboard.OwnerDashboardViewModel
 import com.nuvi.staylynf.owner.ui.ledger.ElectricityBillingScreen
@@ -79,12 +87,15 @@ object OwnerRoutes {
 
 @Composable
 fun OwnerNavHost(
+    authManager: StayLynfAuthManager,
+    apiService: StayLynfApiService,
     database: StayLynfDatabase,
     syncCoordinator: SyncCoordinator,
     pdfGenerator: StayLynfPdfGenerator,
     modifier: Modifier = Modifier,
 ) {
     val navController = rememberNavController()
+    val coroutineScope = rememberCoroutineScope()
     val roomsViewModel: RoomsViewModel = viewModel(
         factory = RoomsViewModel.Factory(database),
     )
@@ -92,15 +103,42 @@ fun OwnerNavHost(
         factory = RentLedgerViewModel.Factory(database, syncCoordinator),
     )
 
+    // Session persistence: if Firebase already has a signed-in manager, route straight past Login
+    val initialRoute = remember {
+        if (authManager.isSignedIn) OwnerRoutes.MAIN_SHELL else OwnerRoutes.LOGIN
+    }
+
+    LaunchedEffect(Unit) {
+        if (authManager.isSignedIn) {
+            val localProps = database.propertyDao().observeProperties().first()
+            if (localProps.isEmpty()) {
+                navController.navigate(OwnerRoutes.PROPERTY_SETUP) {
+                    popUpTo(OwnerRoutes.MAIN_SHELL) { inclusive = true }
+                }
+            }
+        }
+    }
+
     NavHost(
         navController = navController,
-        startDestination = OwnerRoutes.LOGIN,
+        startDestination = initialRoute,
         modifier = modifier,
     ) {
         composable(OwnerRoutes.LOGIN) {
-            ManagerLoginScreen(
-                onSendOtp = { navController.navigate(OwnerRoutes.PROPERTY_SETUP) },
-                onContinueWithGoogle = { navController.navigate(OwnerRoutes.PROPERTY_SETUP) },
+            val authVm: ManagerAuthViewModel = viewModel(
+                factory = ManagerAuthViewModel.Factory(authManager, apiService, database),
+            )
+            ManagerLoginRoute(
+                viewModel = authVm,
+                onAuthenticated = { destination ->
+                    val target = when (destination) {
+                        AuthDestination.MAIN_SHELL -> OwnerRoutes.MAIN_SHELL
+                        AuthDestination.PROPERTY_SETUP -> OwnerRoutes.PROPERTY_SETUP
+                    }
+                    navController.navigate(target) {
+                        popUpTo(OwnerRoutes.LOGIN) { inclusive = true }
+                    }
+                },
             )
         }
 
@@ -149,8 +187,11 @@ fun OwnerNavHost(
                 syncCoordinator = syncCoordinator,
                 onBack = { navController.popBackStack() },
                 onLogout = {
-                    navController.navigate(OwnerRoutes.LOGIN) {
-                        popUpTo(0) { inclusive = true }
+                    coroutineScope.launch {
+                        authManager.signOut()
+                        navController.navigate(OwnerRoutes.LOGIN) {
+                            popUpTo(0) { inclusive = true }
+                        }
                     }
                 },
             )
