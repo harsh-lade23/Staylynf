@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { beds, createDb, properties, rooms, tenancies } from "../db";
@@ -188,7 +188,10 @@ tenancyRoutes.get("/tenancies/my-stay", async (c) => {
   const db = createDb(c.env.DB);
 
   const stay = await db.query.tenancies.findFirst({
-    where: eq(tenancies.tenantUserId, userId),
+    where: and(
+      eq(tenancies.tenantUserId, userId),
+      inArray(tenancies.status, ["ACTIVE", "ON_NOTICE"]),
+    ),
   });
 
   if (!stay) {
