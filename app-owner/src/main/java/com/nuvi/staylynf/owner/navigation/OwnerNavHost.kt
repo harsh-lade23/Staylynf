@@ -46,6 +46,8 @@ import com.nuvi.staylynf.owner.ui.ledger.RentLedgerRoute
 import com.nuvi.staylynf.owner.ui.ledger.RentLedgerViewModel
 import com.nuvi.staylynf.owner.ui.onboarding.PropertySetupRoute
 import com.nuvi.staylynf.owner.ui.onboarding.PropertySetupViewModel
+import com.nuvi.staylynf.owner.ui.operations.IssuesAndNoticesScreen
+import com.nuvi.staylynf.owner.ui.operations.StaffSettingsScreen
 import com.nuvi.staylynf.owner.ui.rooms.AddTenantScreen
 import com.nuvi.staylynf.owner.ui.rooms.RoomDetailScreen
 import com.nuvi.staylynf.owner.ui.rooms.RoomsRoute
@@ -61,6 +63,7 @@ object OwnerRoutes {
     const val INVOICE_DETAIL = "invoice_detail/{invoiceId}"
     const val ELECTRICITY_BILLING = "electricity_billing"
     const val EXIT_SETTLEMENT = "exit_settlement/{tenantName}/{roomAndBed}"
+    const val STAFF_SETTINGS = "staff_settings"
 
     const val TAB_HOME = "tab_home"
     const val TAB_ROOMS = "tab_rooms"
@@ -133,6 +136,22 @@ fun OwnerNavHost(
                 },
                 onOpenMeterSplit = {
                     navController.navigate(OwnerRoutes.ELECTRICITY_BILLING)
+                },
+                onOpenSettings = {
+                    navController.navigate(OwnerRoutes.STAFF_SETTINGS)
+                },
+            )
+        }
+
+        composable(OwnerRoutes.STAFF_SETTINGS) {
+            StaffSettingsScreen(
+                database = database,
+                syncCoordinator = syncCoordinator,
+                onBack = { navController.popBackStack() },
+                onLogout = {
+                    navController.navigate(OwnerRoutes.LOGIN) {
+                        popUpTo(0) { inclusive = true }
+                    }
                 },
             )
         }
@@ -254,6 +273,7 @@ private fun OwnerMainShell(
     onOpenAddTenant: (roomId: String, bedId: String) -> Unit,
     onOpenInvoiceDetail: (invoiceId: String) -> Unit,
     onOpenMeterSplit: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     val destinations = remember {
         persistentListOf(
@@ -304,7 +324,7 @@ private fun OwnerMainShell(
                 )
                 OwnerDashboardRoute(
                     viewModel = dashboardVm,
-                    onOpenSettings = { /* Wired in Step 3.5 */ },
+                    onOpenSettings = onOpenSettings,
                     onOpenRentLedger = { currentTab = OwnerRoutes.TAB_RENT },
                     onOpenRooms = { currentTab = OwnerRoutes.TAB_ROOMS },
                     onOpenIssues = { currentTab = OwnerRoutes.TAB_ISSUES },
@@ -329,23 +349,7 @@ private fun OwnerMainShell(
                 )
             }
             else -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = "Issues & Notices",
-                        style = MaterialTheme.typography.headlineMedium,
-                    )
-                    Text(
-                        text = "Coming next in Step 3.5",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                IssuesAndNoticesScreen(modifier = bottomPadModifier)
             }
         }
     }
