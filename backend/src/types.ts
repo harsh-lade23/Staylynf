@@ -28,6 +28,7 @@ export interface Env {
   MEDIA_BUCKET: R2Bucket;
   ENVIRONMENT: string;
   FIREBASE_PROJECT_ID?: string;
+  FIREBASE_SERVICE_ACCOUNT_JSON?: string;
 }
 
 /**
