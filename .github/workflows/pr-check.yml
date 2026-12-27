@@ -23,19 +23,42 @@ jobs:
           echo "PR Title: $PR_TITLE"
           echo "Branch:   $HEAD_BRANCH"
 
-          # Require Jira key format like PG-1, PG-14, etc. in either PR title or branch name
           if echo "$PR_TITLE $HEAD_BRANCH" | grep -qE '\bPG-[0-9]+\b'; then
             echo "✅ Valid Jira ticket key found."
           else
-            echo "❌ Missing Jira ticket key!"
-            echo "Please include a Jira key (e.g., PG-12) in your PR title or branch name."
-            echo "Example branch: feature/PG-12-offline-ledger"
-            echo "Example title:  feat(ledger): add split payment [PG-12]"
+            echo "❌ Missing Jira ticket key (e.g., PG-12) in PR title or branch name."
             exit 1
           fi
 
+  # Detect which parts of the monorepo changed so we don't waste CI time/minutes
+  detect-changes:
+    name: Detect Changed Areas
+    runs-on: ubuntu-latest
+    outputs:
+      android: ${{ steps.filter.outputs.android }}
+      backend: ${{ steps.filter.outputs.backend }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            android:
+              - 'app-owner/**'
+              - 'app-tenant/**'
+              - 'core/**'
+              - 'feature/**'
+              - 'gradle/**'
+              - 'build.gradle.kts'
+              - 'settings.gradle.kts'
+              - 'gradle.properties'
+            backend:
+              - 'backend/**'
+
   build-and-test:
     name: Build & Unit Test (Dual-App)
+    needs: detect-changes
+    if: needs.detect-changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -61,6 +84,8 @@ jobs:
 
   backend-check:
     name: Backend Typecheck & Test
+    needs: detect-changes
+    if: needs.detect-changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
