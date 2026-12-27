@@ -483,14 +483,17 @@ fun ElectricityBillingScreen(
                                                                 ),
                                                             ),
                                                         )
+                                                        val occupantDaysJson = activeOccupants.joinToString(",") { (_, slice) ->
+                                                            """{"tenancyId":"${slice.tenancyId}","daysStayed":${slice.daysStayed}}"""
+                                                        }
                                                         database.syncOutboxDao().enqueue(
                                                             SyncOutboxEntity(
                                                                 clientMutationId = UUID.randomUUID().toString(),
                                                                 entityType = "METER_READING",
                                                                 entityId = readingId,
-                                                                endpointPath = "/api/v1/properties/$propertyId/electricity",
+                                                                endpointPath = "/api/v1/properties/$propertyId/rooms/${room.id}/meter-readings",
                                                                 httpMethod = "POST",
-                                                                payloadJson = """{"roomId":"${room.id}","billingMonth":"$monthKey","previousReading":$prevVal,"currentReading":$currVal,"ratePerUnit":$ratePerUnit}""",
+                                                                payloadJson = """{"billingMonth":"$monthKey","previousReading":$prevVal,"currentReading":$currVal,"ratePerUnit":$ratePerUnit,"occupantDays":[$occupantDaysJson]}""",
                                                                 createdAtEpochMs = now,
                                                             ),
                                                         )

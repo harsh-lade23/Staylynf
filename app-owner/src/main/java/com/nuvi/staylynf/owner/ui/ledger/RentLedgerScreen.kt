@@ -91,11 +91,12 @@ fun RentLedgerRoute(
             )
         },
         onSharePdfClick = { inv ->
+            val today = java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.US).format(java.util.Date())
             val file = pdfGenerator.generateRentReceipt(
                 RentReceiptPdfData(
                     receiptId = inv.id,
-                    propertyName = "GreenView Residency",
-                    propertyAddress = "HSR Layout, Bengaluru",
+                    propertyName = uiState.propertyName,
+                    propertyAddress = uiState.propertyAddress,
                     billingMonth = uiState.billingMonthLabel,
                     tenantName = inv.tenantName,
                     roomAndBed = inv.roomLabel,
@@ -103,7 +104,7 @@ fun RentLedgerRoute(
                     totalAmount = inv.totalAmount,
                     paidAmount = inv.approvedPaidAmount,
                     paymentModesSummary = inv.payments.joinToString(" + ") { "${it.mode.name} ₹${it.amount.toInt()}" }.ifBlank { "Unpaid" },
-                    generatedDateLabel = "27 Dec 2026",
+                    generatedDateLabel = today,
                 ),
             )
             sharePdfFile(context, file, "Share Rent Receipt PDF")

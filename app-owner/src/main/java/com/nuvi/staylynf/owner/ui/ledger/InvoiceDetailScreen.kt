@@ -76,6 +76,8 @@ import com.nuvi.staylynf.core.pdf.StayLynfPdfGenerator
 @Composable
 fun InvoiceDetailScreen(
     invoice: InvoiceUiItem,
+    propertyName: String = "StayLynf PG",
+    propertyAddress: String = "",
     pdfGenerator: StayLynfPdfGenerator,
     onBack: () -> Unit,
     onRecordPayment: (amount: Double, mode: PaymentMode, note: String) -> Unit,
@@ -112,11 +114,12 @@ fun InvoiceDetailScreen(
                     )
                     IconButton(
                         onClick = {
+                            val today = java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.US).format(java.util.Date())
                             val file = pdfGenerator.generateRentReceipt(
                                 RentReceiptPdfData(
                                     receiptId = invoice.id,
-                                    propertyName = "GreenView Residency",
-                                    propertyAddress = "HSR Layout, Bengaluru",
+                                    propertyName = propertyName,
+                                    propertyAddress = propertyAddress,
                                     billingMonth = invoice.billingMonthLabel,
                                     tenantName = invoice.tenantName,
                                     roomAndBed = invoice.roomLabel,
@@ -127,7 +130,7 @@ fun InvoiceDetailScreen(
                                         .filter { it.verificationStatus == PaymentVerificationStatus.APPROVED }
                                         .joinToString(" + ") { "${it.mode.name} ₹${it.amount.toInt()}" }
                                         .ifBlank { "Pending" },
-                                    generatedDateLabel = "27 Dec 2026",
+                                    generatedDateLabel = today,
                                 ),
                             )
                             sharePdfFile(context, file, "Share Rent Receipt PDF")

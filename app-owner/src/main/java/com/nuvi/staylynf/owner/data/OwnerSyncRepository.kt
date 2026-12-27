@@ -252,18 +252,36 @@ class OwnerSyncRepository(
             ),
         )
 
-        // Starter Floor 1 (also synced to Cloudflare if online or queued)
-        val floorId = UUID.randomUUID().toString()
-        dao.upsertFloors(
-            listOf(
-                FloorEntity(
-                    id = floorId,
-                    propertyId = propertyId,
-                    name = "Floor 1",
-                    sortOrder = 1,
+        // Fetch canonical server-seeded floors when created online so addRoom uses real D1 floorIds
+        val remoteFloors = if (remoteCreated != null) {
+            runCatching { apiService.getFloors(propertyId).floors }.getOrNull()
+        } else null
+
+        if (!remoteFloors.isNullOrEmpty()) {
+            dao.upsertFloors(
+                remoteFloors.map { f ->
+                    FloorEntity(
+                        id = f.id,
+                        propertyId = f.propertyId,
+                        name = f.name,
+                        wingLabel = f.wingLabel,
+                        sortOrder = f.sortOrder,
+                        isArchived = f.isArchived,
+                    )
+                },
+            )
+        } else {
+            dao.upsertFloors(
+                listOf(
+                    FloorEntity(
+                        id = UUID.randomUUID().toString(),
+                        propertyId = propertyId,
+                        name = "Floor 1",
+                        sortOrder = 1,
+                    ),
                 ),
-            ),
-        )
+            )
+        }
         dao.upsertRoomTypes(
             listOf(
                 RoomTypeEntity(
@@ -547,14 +565,15 @@ class OwnerSyncRepository(
             syncState = SyncState.PENDING.name,
         )
         val mutationId = UUID.randomUUID().toString()
-        val payload = """{"verificationStatus":"$verificationStatus"}"""
+        val action = if (approve) "APPROVE" else "REJECT"
+        val payload = """{"action":"$action"}"""
         database.syncOutboxDao().enqueue(
             SyncOutboxEntity(
                 clientMutationId = mutationId,
                 entityType = "PAYMENT_VERIFY",
                 entityId = paymentId,
                 endpointPath = "/api/v1/properties/$propertyId/payments/$paymentId/verify",
-                httpMethod = "PATCH",
+                httpMethod = "POST",
                 payloadJson = payload,
                 createdAtEpochMs = System.currentTimeMillis(),
             ),

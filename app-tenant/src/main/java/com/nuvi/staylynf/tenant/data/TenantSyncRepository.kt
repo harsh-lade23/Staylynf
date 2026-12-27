@@ -194,14 +194,15 @@ class TenantSyncRepository(
             newStatus = InvoiceStatus.PENDING_VERIFICATION.name,
             syncState = SyncState.PENDING.name,
         )
+        val proofKey = proofUri?.takeIf { it.isNotBlank() } ?: "utr:$cleanUtr"
         database.syncOutboxDao().enqueue(
             SyncOutboxEntity(
                 clientMutationId = clientMutationId,
                 entityType = "UPI_PROOF",
                 entityId = paymentId,
-                endpointPath = "/api/v1/properties/$propertyId/invoices/$invoiceId/payments",
+                endpointPath = "/api/v1/tenancies/my-invoices/$invoiceId/upi-proof",
                 httpMethod = "POST",
-                payloadJson = """{"clientMutationId":"$clientMutationId","amount":$amount,"mode":"UPI","upiRef":"${escapeJson(cleanUtr)}"}""",
+                payloadJson = """{"clientMutationId":"$clientMutationId","amount":$amount,"upiRef":"${escapeJson(cleanUtr)}","proofR2Key":"${escapeJson(proofKey)}"}""",
                 createdAtEpochMs = nowMs,
             ),
         )

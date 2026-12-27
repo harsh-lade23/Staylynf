@@ -277,6 +277,8 @@ fun OwnerNavHost(
             if (invoice != null) {
                 InvoiceDetailScreen(
                     invoice = invoice,
+                    propertyName = ledgerState.propertyName,
+                    propertyAddress = ledgerState.propertyAddress,
                     pdfGenerator = pdfGenerator,
                     onBack = { navController.popBackStack() },
                     onRecordPayment = { amount, mode, note ->

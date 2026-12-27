@@ -73,6 +73,8 @@ data class InvoiceUiItem(
 @Immutable
 data class RentLedgerUiState(
     val activePropertyId: String? = null,
+    val propertyName: String = "StayLynf PG",
+    val propertyAddress: String = "",
     val billingMonthLabel: String = "",
     val searchQuery: String = "",
     val selectedFilter: LedgerFilter = LedgerFilter.ALL,
@@ -180,6 +182,8 @@ class RentLedgerViewModel(
 
                     RentLedgerUiState(
                         activePropertyId = propertyId,
+                        propertyName = property.name,
+                        propertyAddress = property.address,
                         billingMonthLabel = monthLabel,
                         searchQuery = query,
                         selectedFilter = filter,
