@@ -67,8 +67,15 @@ The following files are strictly ignored by `.gitignore` and must be provided lo
 
 ---
 
-## 5. Git & Jira Branching Convention
+## 5. Git, Jira & Branch Protection Setup
 - **Jira Project Key:** `PG` (e.g., `PG-12`)
 - **Branch Naming:** `feature/PG-12-short-slug`, `fix/PG-34-short-slug`, `chore/PG-5-short-slug`
 - **Commit Messages:** Conventional Commits with Jira key, e.g. `feat(designsystem): add StayLynfTheme tokens [PG-4]`
-- **PR Rule:** Pull Requests targeting `main` must include a valid Jira key (`PG-\d+`) in the PR title or branch name and pass all GitHub Actions checks.
+- **PR Gate Workflow (`.github/workflows/pr-check.yml`):** Automatically runs `Jira Ticket Key Check` and `Build & Unit Test (Dual-App)` on every PR targeting `main`.
+- **Enforcing Branch Protection on `main` (GitHub Settings → Rules → Rulesets → New branch ruleset):**
+  1. Target branch: `Default branch` (`main`), Enforcement status: `Active`.
+  2. Enable **Restrict deletions** and **Block force pushes**.
+  3. Enable **Require a pull request before merging** (blocks direct `git push origin main`).
+  4. Enable **Require status checks to pass** → add both required checks:
+     - `Jira Ticket Key Check`
+     - `Build & Unit Test (Dual-App)`
