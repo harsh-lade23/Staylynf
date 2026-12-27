@@ -1,6 +1,26 @@
 export type UserRole = "OWNER" | "WARDEN" | "TENANT";
 
 /**
+ * Granular permissions for Caretakers / Wardens scoped per property.
+ * Stored as JSON in `property_staff.permissions_json`.
+ */
+export interface WardenPermissions {
+  canViewRooms: boolean;
+  canLogMeters: boolean;
+  canResolveIssues: boolean;
+  canRecordCashPayment: boolean;
+  canViewRevenue: boolean; // Always false for default Warden preset
+}
+
+export const DEFAULT_WARDEN_PERMISSIONS: WardenPermissions = {
+  canViewRooms: true,
+  canLogMeters: true,
+  canResolveIssues: true,
+  canRecordCashPayment: true,
+  canViewRevenue: false,
+};
+
+/**
  * Cloudflare Worker runtime bindings (configured in wrangler.toml & wrangler secrets).
  */
 export interface Env {
@@ -11,12 +31,14 @@ export interface Env {
 }
 
 /**
- * Per-request context variables populated by Auth & RBAC middleware (Step 1.3).
+ * Per-request context variables populated by Auth & RBAC middleware.
  */
 export interface AppVariables {
   userId: string;
   firebaseUid: string;
   userRole: UserRole;
+  propertyRole?: UserRole;
+  wardenPermissions?: WardenPermissions;
 }
 
 export interface AppBindings {

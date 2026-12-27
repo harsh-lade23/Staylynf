@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
+import { authRoutes } from "./routes/auth";
 import type { AppBindings } from "./types";
 
 export const app = new Hono<AppBindings>();
@@ -16,7 +17,7 @@ app.use(
   }),
 );
 
-// Public health check endpoint (used by uptime monitors & smoke tests)
+// Public health check endpoint
 app.get("/api/v1/health", (c) => {
   return c.json({
     status: "ok",
@@ -25,6 +26,9 @@ app.get("/api/v1/health", (c) => {
     timestamp: new Date().toISOString(),
   });
 });
+
+// Protected routes
+app.route("/api/v1/auth", authRoutes);
 
 // Consistent JSON 404 for unknown routes
 app.notFound((c) => {
