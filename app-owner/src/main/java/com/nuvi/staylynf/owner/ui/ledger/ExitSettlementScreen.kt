@@ -51,16 +51,26 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvi.staylynf.core.database.StayLynfDatabase
 import com.nuvi.staylynf.core.designsystem.component.MoneyText
 import com.nuvi.staylynf.core.designsystem.component.StayLynfCard
 import com.nuvi.staylynf.core.designsystem.component.StayLynfOutlinedButton
 import com.nuvi.staylynf.core.designsystem.component.StayLynfPrimaryButton
 import com.nuvi.staylynf.core.designsystem.theme.StayLynfNumericTextStyles
 import com.nuvi.staylynf.core.designsystem.theme.StayLynfTheme
+import com.nuvi.staylynf.core.model.BedStatus
 import com.nuvi.staylynf.core.model.BillingCalculator
+import com.nuvi.staylynf.core.model.SyncState
+import com.nuvi.staylynf.core.model.TenancyStatus
 import com.nuvi.staylynf.core.pdf.ExitSettlementPdfData
 import com.nuvi.staylynf.core.pdf.StayLynfPdfGenerator
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import kotlin.math.abs
 
 /**
@@ -68,6 +78,7 @@ import kotlin.math.abs
  */
 @Composable
 fun ExitSettlementScreen(
+    database: StayLynfDatabase,
     tenantName: String,
     roomAndBed: String,
     pdfGenerator: StayLynfPdfGenerator,
@@ -80,16 +91,39 @@ fun ExitSettlementScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    val securityDeposit = 9500.0
-    val agreedRent = 9500.0
-    val daysStayed = 20
-    val totalDaysInMonth = 31
-    val finalElectricity = 874.0
+    val properties by database.propertyDao()
+        .observeProperties()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val activeProperty = properties.firstOrNull()
+    val propertyId = activeProperty?.id
+
+    val tenancies by remember(propertyId) {
+        if (propertyId != null) database.propertyDao().observeTenancies(propertyId) else flowOf(emptyList())
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    val beds by remember(propertyId) {
+        if (propertyId != null) database.propertyDao().observeBedsForProperty(propertyId) else flowOf(emptyList())
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    val matchedTenancy = remember(tenancies, tenantName) {
+        tenancies.firstOrNull { it.tenantName.equals(tenantName, ignoreCase = true) && it.status != TenancyStatus.EXITED.name }
+    }
+
+    val calendar = remember { Calendar.getInstance() }
+    val todayLabel = remember { SimpleDateFormat("dd MMM yyyy", Locale.US).format(Date()) }
+    val todayIso = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
+    val daysStayed = remember { calendar.get(Calendar.DAY_OF_MONTH) }
+    val totalDaysInMonth = remember { calendar.getActualMaximum(Calendar.DAY_OF_MONTH) }
+
+    val securityDeposit = matchedTenancy?.securityDeposit ?: 0.0
+    val agreedRent = matchedTenancy?.agreedRent ?: 0.0
+    val moveInLabel = matchedTenancy?.moveInDate ?: "—"
+    val finalElectricity = 0.0
     val previousDues = 0.0
-    var damageText by remember { mutableStateOf("500") }
+    var damageText by remember { mutableStateOf("0") }
 
     val damageDeduction = damageText.toDoubleOrNull() ?: 0.0
-    val settlement = remember(damageDeduction) {
+    val settlement = remember(damageDeduction, securityDeposit, agreedRent) {
         BillingCalculator.calculateExitSettlement(
             agreedRent = agreedRent,
             daysStayedInFinalMonth = daysStayed,
@@ -152,19 +186,19 @@ fun ExitSettlementScreen(
                             onClick = {
                                 val file = pdfGenerator.generateExitSettlement(
                                     ExitSettlementPdfData(
-                                        settlementId = "SETTLE-2026-12",
-                                        propertyName = "GreenView Residency",
+                                        settlementId = "SETTLE-$todayIso",
+                                        propertyName = activeProperty?.name ?: "StayLynf PG",
                                         tenantName = tenantName,
                                         roomAndBed = roomAndBed,
-                                        moveInDate = "10 Jan 2026",
-                                        moveOutDate = "20 Dec 2026",
+                                        moveInDate = moveInLabel,
+                                        moveOutDate = todayLabel,
                                         securityDepositHeld = securityDeposit,
                                         proratedRent = settlement.proratedRent.toDouble(),
                                         finalElectricity = finalElectricity,
                                         previousDues = previousDues,
                                         damageDeductions = damageDeduction,
                                         netRefundToTenant = settlement.netRefundToTenant.toDouble(),
-                                        generatedDateLabel = "27 Dec 2026",
+                                        generatedDateLabel = todayLabel,
                                     ),
                                 )
                                 sharePdfFile(context, file, "Share Exit Settlement PDF")
@@ -175,6 +209,29 @@ fun ExitSettlementScreen(
                             text = "Finalize & Vacate",
                             onClick = {
                                 scope.launch {
+                                    if (matchedTenancy != null) {
+                                        database.propertyDao().upsertTenancies(
+                                            listOf(
+                                                matchedTenancy.copy(
+                                                    moveOutDate = todayIso,
+                                                    status = TenancyStatus.EXITED.name,
+                                                    syncState = SyncState.PENDING.name,
+                                                ),
+                                            ),
+                                        )
+                                        val bed = beds.firstOrNull { it.id == matchedTenancy.bedId }
+                                        if (bed != null) {
+                                            database.propertyDao().upsertBeds(
+                                                listOf(
+                                                    bed.copy(
+                                                        status = BedStatus.VACANT.name,
+                                                        activeTenancyId = null,
+                                                        activeTenantName = null,
+                                                    ),
+                                                ),
+                                            )
+                                        }
+                                    }
                                     snackbarHostState.showSnackbar("Settlement finalized & bed marked Vacant")
                                     onFinalized()
                                 }
@@ -199,11 +256,11 @@ fun ExitSettlementScreen(
                 Row(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Move-In", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("10 Jan 2026", style = MaterialTheme.typography.titleMedium)
+                        Text(moveInLabel, style = MaterialTheme.typography.titleMedium)
                     }
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Notice Given", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("01 Dec 2026", style = MaterialTheme.typography.titleMedium)
+                        Text("Notice Period", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${matchedTenancy?.noticePeriodDays ?: 30} days", style = MaterialTheme.typography.titleMedium)
                     }
                 }
                 Spacer(modifier = Modifier.height(12.dp))
@@ -222,7 +279,7 @@ fun ExitSettlementScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Icon(Icons.Outlined.CalendarToday, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
-                            Text("20 Dec 2026", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text(todayLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
                             Icon(Icons.Outlined.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
                         }
                     }

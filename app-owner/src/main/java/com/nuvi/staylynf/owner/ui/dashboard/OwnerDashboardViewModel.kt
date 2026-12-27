@@ -42,6 +42,8 @@ data class OwnerDashboardUiState(
     val propertyName: String = "My PG",
     val role: UserRole = UserRole.OWNER,
     val isOnline: Boolean = true,
+    val isSyncing: Boolean = false,
+    val syncError: String? = null,
     val pendingSyncCount: Int = 0,
     val billingMonthLabel: String = "",
     val collectedAmount: Double = 0.0,
@@ -73,13 +75,22 @@ class OwnerDashboardViewModel(
 ) : ViewModel() {
 
     private val activeRole = MutableStateFlow(UserRole.OWNER)
+    private val isSyncing = MutableStateFlow(false)
+    private val syncError = MutableStateFlow<String?>(null)
     private val monthKey = syncRepository.currentBillingMonthKey()
     private val monthLabel = "${syncRepository.currentBillingMonthLabel()} Collection"
 
     init {
-        viewModelScope.launch {
-            syncRepository.pullAllForActiveProperty()
-        }
+        refreshFromCloud()
+    }
+
+    private val syncMetaFlow = combine(
+        database.syncOutboxDao().observePendingCount(),
+        activeRole,
+        isSyncing,
+        syncError,
+    ) { pending, role, syncing, error ->
+        SyncMeta(pending, role, syncing, error)
     }
 
     val uiState: StateFlow<OwnerDashboardUiState> = database.propertyDao()
@@ -87,15 +98,14 @@ class OwnerDashboardViewModel(
         .flatMapLatest { properties ->
             val activeProperty = properties.firstOrNull()
             if (activeProperty == null) {
-                combine(
-                    database.syncOutboxDao().observePendingCount(),
-                    activeRole,
-                ) { pendingSyncCount, role ->
+                combine(syncMetaFlow, flowOf(Unit)) { meta, _ ->
                     OwnerDashboardUiState(
                         propertyName = "Set Up Your PG",
-                        role = role,
-                        isOnline = pendingSyncCount == 0,
-                        pendingSyncCount = pendingSyncCount,
+                        role = meta.role,
+                        isOnline = meta.pending == 0 && meta.error == null,
+                        isSyncing = meta.syncing,
+                        syncError = meta.error,
+                        pendingSyncCount = meta.pending,
                         billingMonthLabel = monthLabel,
                     )
                 }
@@ -105,9 +115,8 @@ class OwnerDashboardViewModel(
                     database.propertyDao().observeBedsForProperty(propertyId),
                     database.billingDao().observeInvoicesForMonth(propertyId, monthKey),
                     database.billingDao().observeComplaints(propertyId),
-                    database.syncOutboxDao().observePendingCount(),
-                    activeRole,
-                ) { beds, invoices, complaints, pendingSyncCount, role ->
+                    syncMetaFlow,
+                ) { beds, invoices, complaints, meta ->
                     val totalBeds = beds.size
                     val occupiedBeds = beds.count { it.status != BedStatus.VACANT.name }
 
@@ -124,7 +133,6 @@ class OwnerDashboardViewModel(
                         it.status != ComplaintStatus.RESOLVED.name
                     }
 
-                    // Derive real activity feed from Room invoices & complaints (zero hardcoded names)
                     val activity = buildList {
                         invoices
                             .filter { it.paidAmount > 0.0 }
@@ -153,9 +161,11 @@ class OwnerDashboardViewModel(
 
                     OwnerDashboardUiState(
                         propertyName = activeProperty.name,
-                        role = role,
-                        isOnline = pendingSyncCount == 0,
-                        pendingSyncCount = pendingSyncCount,
+                        role = meta.role,
+                        isOnline = meta.pending == 0 && meta.error == null,
+                        isSyncing = meta.syncing,
+                        syncError = meta.error,
+                        pendingSyncCount = meta.pending,
                         billingMonthLabel = monthLabel,
                         collectedAmount = collectedAmount,
                         expectedAmount = expectedAmount,
@@ -175,8 +185,15 @@ class OwnerDashboardViewModel(
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = OwnerDashboardUiState(billingMonthLabel = monthLabel),
+            initialValue = OwnerDashboardUiState(billingMonthLabel = monthLabel, isSyncing = true),
         )
+
+    private data class SyncMeta(
+        val pending: Int,
+        val role: UserRole,
+        val syncing: Boolean,
+        val error: String?,
+    )
 
     fun toggleRolePreview() {
         activeRole.value = if (activeRole.value == UserRole.OWNER) UserRole.WARDEN else UserRole.OWNER
@@ -184,7 +201,13 @@ class OwnerDashboardViewModel(
 
     fun refreshFromCloud() {
         viewModelScope.launch {
-            syncRepository.pullAllForActiveProperty()
+            isSyncing.value = true
+            syncError.value = null
+            val result = syncRepository.pullAllForActiveProperty()
+            result.onFailure { err ->
+                syncError.value = "Could not sync with server: ${err.localizedMessage ?: "Offline"}"
+            }
+            isSyncing.value = false
         }
     }
 

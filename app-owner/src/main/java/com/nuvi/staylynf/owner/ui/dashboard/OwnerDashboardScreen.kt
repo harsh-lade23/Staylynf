@@ -49,7 +49,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvi.staylynf.core.designsystem.component.MoneyText
 import com.nuvi.staylynf.core.designsystem.component.StayLynfCard
+import com.nuvi.staylynf.core.designsystem.component.StayLynfErrorBanner
 import com.nuvi.staylynf.core.designsystem.component.StayLynfHeroCard
+import com.nuvi.staylynf.core.designsystem.component.StayLynfLoadingBanner
 import com.nuvi.staylynf.core.designsystem.component.SyncStatusPill
 import com.nuvi.staylynf.core.designsystem.theme.StayLynfNumericTextStyles
 import com.nuvi.staylynf.core.designsystem.theme.StayLynfTheme
@@ -69,6 +71,7 @@ fun OwnerDashboardRoute(
     OwnerDashboardScreen(
         uiState = uiState,
         onPropertySwitcherClick = viewModel::toggleRolePreview,
+        onRetrySync = viewModel::refreshFromCloud,
         onSettingsClick = onOpenSettings,
         onReviewUpiClick = onOpenRentLedger,
         onRecordPaymentClick = onOpenRentLedger,
@@ -88,6 +91,7 @@ fun OwnerDashboardRoute(
 fun OwnerDashboardScreen(
     uiState: OwnerDashboardUiState,
     onPropertySwitcherClick: () -> Unit,
+    onRetrySync: () -> Unit = {},
     onSettingsClick: () -> Unit,
     onReviewUpiClick: () -> Unit,
     onRecordPaymentClick: () -> Unit,
@@ -171,6 +175,16 @@ fun OwnerDashboardScreen(
                 .padding(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            if (uiState.isSyncing) {
+                StayLynfLoadingBanner(label = "Syncing PG data with Cloudflare...")
+            }
+            uiState.syncError?.let { errorMsg ->
+                StayLynfErrorBanner(
+                    message = errorMsg,
+                    onRetry = onRetrySync,
+                )
+            }
+
             // 1. Role-Aware Hero Card
             if (uiState.role == UserRole.OWNER) {
                 OwnerCollectionHeroCard(uiState = uiState)
