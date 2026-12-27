@@ -19,6 +19,8 @@ class OwnerMainActivity : ComponentActivity() {
         setContent {
             StayLynfTheme {
                 OwnerNavHost(
+                    authManager = ownerApp.authManager,
+                    apiService = ownerApp.apiService,
                     database = ownerApp.database,
                     syncCoordinator = ownerApp.syncCoordinator,
                     pdfGenerator = ownerApp.pdfGenerator,

@@ -1,9 +1,13 @@
 package com.nuvi.staylynf.owner.ui.auth
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,43 +32,88 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvi.staylynf.core.designsystem.R as DesignR
 import com.nuvi.staylynf.core.designsystem.component.StayLynfPrimaryButton
 import com.nuvi.staylynf.core.designsystem.theme.StayLynfTheme
 
+@Composable
+fun ManagerLoginRoute(
+    viewModel: ManagerAuthViewModel,
+    onAuthenticated: (AuthDestination) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    LaunchedEffect(uiState.authenticatedDestination) {
+        val dest = uiState.authenticatedDestination
+        if (dest != null) {
+            viewModel.consumeNavigation()
+            onAuthenticated(dest)
+        }
+    }
+
+    ManagerLoginScreen(
+        uiState = uiState,
+        onPhoneDigitsChanged = viewModel::onPhoneDigitsChanged,
+        onOtpCodeChanged = viewModel::onOtpCodeChanged,
+        onSendOtp = {
+            context.findActivity()?.let { viewModel.sendOtp(it, isResend = false) }
+        },
+        onResendOtp = {
+            context.findActivity()?.let { viewModel.sendOtp(it, isResend = true) }
+        },
+        onVerifyOtp = viewModel::verifyOtp,
+        onChangePhoneNumber = viewModel::onChangePhoneNumber,
+        onContinueWithGoogle = {
+            context.findActivity()?.let { viewModel.continueWithGoogle(it) }
+        },
+        modifier = modifier,
+    )
+}
+
 /**
  * Figma Frame `1:3` — Login & Role Welcome for StayLynf Manager.
+ * Supports real Firebase Phone OTP verification (with 60s resend timer) and Google Sign-In.
  */
 @Composable
 fun ManagerLoginScreen(
-    onSendOtp: (phoneNumber: String) -> Unit,
+    uiState: ManagerAuthUiState,
+    onPhoneDigitsChanged: (String) -> Unit,
+    onOtpCodeChanged: (String) -> Unit,
+    onSendOtp: () -> Unit,
+    onResendOtp: () -> Unit,
+    onVerifyOtp: () -> Unit,
+    onChangePhoneNumber: () -> Unit,
     onContinueWithGoogle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var phoneDigits by rememberSaveable { mutableStateOf("") }
-    var phoneError by rememberSaveable { mutableStateOf<String?>(null) }
+    val isBusy = uiState.isSendingOtp || uiState.isVerifyingOtp || uiState.isSigningInWithGoogle
 
     Column(
         modifier = modifier
@@ -137,98 +186,58 @@ fun ManagerLoginScreen(
                 modifier = Modifier.padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                // Phone Number Input with +91 Prefix Box
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "Mobile number",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                if (uiState.step == AuthStep.PHONE_INPUT) {
+                    PhoneInputStep(
+                        phoneDigits = uiState.phoneDigits,
+                        hasError = uiState.errorMessage != null,
+                        isBusy = isBusy,
+                        isSendingOtp = uiState.isSendingOtp,
+                        onPhoneDigitsChanged = onPhoneDigitsChanged,
+                        onSendOtp = onSendOtp,
                     )
+                } else {
+                    OtpVerificationStep(
+                        phoneDigits = uiState.phoneDigits,
+                        otpCode = uiState.otpCode,
+                        resendSecondsRemaining = uiState.resendSecondsRemaining,
+                        isBusy = isBusy,
+                        isVerifyingOtp = uiState.isVerifyingOtp,
+                        onOtpCodeChanged = onOtpCodeChanged,
+                        onVerifyOtp = onVerifyOtp,
+                        onResendOtp = onResendOtp,
+                        onChangePhoneNumber = onChangePhoneNumber,
+                    )
+                }
 
-                    val borderColor = if (phoneError != null) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.outlineVariant
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(IntrinsicSize.Min)
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surface)
-                            .border(1.dp, borderColor, RoundedCornerShape(12.dp)),
-                        verticalAlignment = Alignment.CenterVertically,
+                if (!uiState.infoMessage.isNullOrBlank()) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        color = StayLynfTheme.semanticColors.paidBg,
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .padding(horizontal = 14.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = "+91",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-
-                        VerticalDivider(
-                            thickness = 1.dp,
-                            color = StayLynfTheme.semanticColors.cardBorder,
-                        )
-
-                        BasicTextField(
-                            value = phoneDigits,
-                            onValueChange = { raw ->
-                                val filtered = raw.filter(Char::isDigit).take(10)
-                                phoneDigits = filtered
-                                if (phoneError != null) phoneError = null
-                            },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                color = MaterialTheme.colorScheme.onSurface,
-                            ),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 12.dp, vertical = 14.dp),
-                            decorationBox = { innerTextField ->
-                                if (phoneDigits.isEmpty()) {
-                                    Text(
-                                        text = "Enter 10-digit mobile number",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                innerTextField()
-                            },
-                        )
-                    }
-
-                    if (phoneError != null) {
                         Text(
-                            text = phoneError.orEmpty(),
+                            text = uiState.infoMessage,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
+                            color = StayLynfTheme.semanticColors.paid,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                         )
                     }
                 }
 
-                StayLynfPrimaryButton(
-                    text = "Send OTP",
-                    onClick = {
-                        if (phoneDigits.length != 10) {
-                            phoneError = "Please enter a valid 10-digit mobile number"
-                        } else {
-                            onSendOtp("+91$phoneDigits")
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                if (!uiState.errorMessage.isNullOrBlank()) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        color = StayLynfTheme.semanticColors.overdueBg,
+                    ) {
+                        Text(
+                            text = uiState.errorMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = StayLynfTheme.semanticColors.overdue,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        )
+                    }
+                }
 
                 // Separator: or continue with
                 Row(
@@ -254,6 +263,7 @@ fun ManagerLoginScreen(
                 // Secondary Outlined Google Button
                 OutlinedButton(
                     onClick = onContinueWithGoogle,
+                    enabled = !isBusy,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = StayLynfTheme.spacing.touchMin),
@@ -264,17 +274,31 @@ fun ManagerLoginScreen(
                         contentColor = MaterialTheme.colorScheme.onSurface,
                     ),
                 ) {
-                    Image(
-                        painter = painterResource(id = DesignR.drawable.ic_google_g),
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = "Continue with Google",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+                    if (uiState.isSigningInWithGoogle) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "Signing in...",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    } else {
+                        Image(
+                            painter = painterResource(id = DesignR.drawable.ic_google_g),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = "Continue with Google",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                 }
             }
         }
@@ -303,12 +327,228 @@ fun ManagerLoginScreen(
     }
 }
 
+@Composable
+private fun PhoneInputStep(
+    phoneDigits: String,
+    hasError: Boolean,
+    isBusy: Boolean,
+    isSendingOtp: Boolean,
+    onPhoneDigitsChanged: (String) -> Unit,
+    onSendOtp: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = "Mobile number",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+
+            val borderColor = if (hasError) {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min)
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, borderColor, RoundedCornerShape(12.dp)),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "+91",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+
+                VerticalDivider(
+                    thickness = 1.dp,
+                    color = StayLynfTheme.semanticColors.cardBorder,
+                )
+
+                BasicTextField(
+                    value = phoneDigits,
+                    onValueChange = onPhoneDigitsChanged,
+                    enabled = !isBusy,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 12.dp, vertical = 14.dp),
+                    decorationBox = { innerTextField ->
+                        if (phoneDigits.isEmpty()) {
+                            Text(
+                                text = "Enter 10-digit mobile number",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        innerTextField()
+                    },
+                )
+            }
+        }
+
+        StayLynfPrimaryButton(
+            text = if (isSendingOtp) "Sending OTP..." else "Send OTP",
+            onClick = onSendOtp,
+            enabled = !isBusy,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun OtpVerificationStep(
+    phoneDigits: String,
+    otpCode: String,
+    resendSecondsRemaining: Int,
+    isBusy: Boolean,
+    isVerifyingOtp: Boolean,
+    onOtpCodeChanged: (String) -> Unit,
+    onVerifyOtp: () -> Unit,
+    onResendOtp: () -> Unit,
+    onChangePhoneNumber: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column {
+                Text(
+                    text = "Verify OTP",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "Sent to +91 $phoneDigits",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                text = "Change",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(enabled = !isBusy, onClick = onChangePhoneNumber)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            )
+        }
+
+        BasicTextField(
+            value = otpCode,
+            onValueChange = onOtpCodeChanged,
+            enabled = !isBusy,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.headlineMedium.copy(
+                color = MaterialTheme.colorScheme.onSurface,
+                letterSpacing = 8.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            ),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 52.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            decorationBox = { innerTextField ->
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (otpCode.isEmpty()) {
+                        Text(
+                            text = "• • • • • •",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                        )
+                    }
+                    innerTextField()
+                }
+            },
+        )
+
+        StayLynfPrimaryButton(
+            text = if (isVerifyingOtp) "Verifying..." else "Verify & Sign In",
+            onClick = onVerifyOtp,
+            enabled = !isBusy && otpCode.length == 6,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (resendSecondsRemaining > 0) {
+                Text(
+                    text = "Resend OTP in ${resendSecondsRemaining}s",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Text(
+                    text = "Didn't receive it? ",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = "Resend OTP",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(enabled = !isBusy, onClick = onResendOtp)
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                )
+            }
+        }
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
 @Preview(showBackground = true)
 @Composable
 private fun ManagerLoginScreenPreview() {
     StayLynfTheme {
         ManagerLoginScreen(
+            uiState = ManagerAuthUiState(),
+            onPhoneDigitsChanged = {},
+            onOtpCodeChanged = {},
             onSendOtp = {},
+            onResendOtp = {},
+            onVerifyOtp = {},
+            onChangePhoneNumber = {},
             onContinueWithGoogle = {},
         )
     }
