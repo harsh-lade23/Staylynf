@@ -1,0 +1,114 @@
+# StayLynf — Master Project Context & Living Tracker
+
+> **RULE FOR EVERY ITERATION:** Read this file at the start of every session and update **Current Status**, **Phase Checklist**, and **Iteration Log** at the end of every milestone so context is never lost across chats.
+
+---
+
+## 1. Project Identity
+- **Brand Name:** **StayLynf**
+  - **App 1 (`:app-owner`):** *StayLynf Manager* — `com.nuvi.staylynf.owner` (PG Owners & Caretakers/Wardens)
+  - **App 2 (`:app-tenant`):** *StayLynf Resident* — `com.nuvi.staylynf.tenant` (PG Tenants)
+- **GitHub Repository:** `https://github.com/harsh-lade23/Staylynf.git` *(Personal account `harsh-lade23` — MUST use repo-local Git config only, never global company config!)*
+- **Workspace Root:** `/Users/harsh.lade/Desktop/xyz/personal/Portfoliio/Staylynf`
+- **Current Android Baseline:** AGP `9.5.3`, Kotlin `2.2.10`, Compose BOM `2026.02.01`, `compileSdk = 37`, `targetSdk = 37`, `minSdk = 24`, Java 11.
+
+---
+
+## 2. UI Design & Visual System References (LOCKED)
+- **Figma File Key:** `QPtsWEziporiYtx1JHOZaB` (Live Figma MCP access verified!)
+  - URL: `https://www.figma.com/design/QPtsWEziporiYtx1JHOZaB/Untitled?node-id=0-1&m=dev&t=g2AGxyOQOBhkoJ88-1`
+- **Figma Screen → Node ID Map (Use directly with `get_design_context`):**
+  - **Manager App (`:app-owner`):**
+    - `1:3` — Login & Role Welcome
+    - `1:58` — Set Up Your PG
+    - `1:133` — Owner Home Dashboard
+    - `1:283` — Warden Home Dashboard
+    - `1:430` — Rooms & Beds
+    - `1:567` — Room 101 Detail
+    - `1:679` — Add Tenant • Room 101 (Bed C)
+    - `1:770` — Tenant Added & Invite Code
+    - `1:817` — Rent Ledger
+    - `1:965` — Invoice & Record Payment
+    - `1:1058` — Record Cash / UPI Payment
+    - `1:1133` — Sub-Meter Electricity Billing
+    - `1:1225` — Exit & Deposit Settlement
+    - `1:1311` — Issues & Notices
+    - `1:1433` — Staff & Settings
+  - **Resident App (`:app-tenant`):**
+    - `1:1744` — Resident Join PG
+    - `1:1797` — Resident Home Dashboard
+    - `1:1888` — Resident Bills & Receipts
+    - `1:1977` — Pay Rent via UPI
+    - `1:1530` (alt `2:2039`) — Resident Maintenance & Issues
+    - `1:1618` (alt `2:2127`) — Resident My PG & Profile
+- **Canonical Design Tokens (Extracted & Verified):**
+  - [`docs/designs/stitch_export/staylynf_design_system.md`](./designs/stitch_export/staylynf_design_system.md) — Complete YAML tokens for Colors, Typography (`Plus Jakarta Sans` + `Inter` with `tnum`), Spacing (`4/8/12/16/24/32dp`, `48dp` min touch target), Radii (`8/12/16/24/full`), Elevation, Motion (`120ms`/`240ms`/`160ms`), and Voice rules.
+  - Visual reference sheets in [`docs/Style/`](./Style/): `Design Overview.png`, `Design Colors.png`, `Design Typography Name.png`, `Design Spacing.png`, `Design Border Radius.png`, `Design Components.png`, `stitch_staylynf_co_living_ui.zip`.
+
+---
+
+## 3. Locked Architectural Decisions
+| Area | Decision |
+| :--- | :--- |
+| **Client Stack** | Native Android — Kotlin, Jetpack Compose (Material 3), Room (SSOT), Hilt DI, Retrofit + OkHttp + Kotlinx Serialization, WorkManager, Coil 3, Paging 3 |
+| **App Packaging** | **Two separate apps** (`:app-owner` + `:app-tenant`) in one multi-module Gradle monorepo sharing `:core:*` and `:feature:*` modules |
+| **Backend Stack** | **₹0/month Serverless:** Cloudflare Workers (TypeScript + Hono) + Cloudflare D1 (SQLite + Drizzle ORM) + Cloudflare R2 (KYC/receipt/complaint photos via pre-signed URLs) + Firebase Auth (JWT verified via JWKS) + FCM HTTP v1 + Crashlytics |
+| **Offline-First Strategy** | Room DB is Single Source of Truth (UI observes Room `Flow`s). All writes go to Room + `sync_outbox` with `client_mutation_id` idempotency keys drained by WorkManager |
+| **CI/CD & DevOps** | GitHub Actions (PR Jira-ticket-key validation, `ktlint`, `detekt`, unit tests, dual-app builds) + Jira Cloud Free (`PG` project) + Local Dockerized `Jenkinsfile` (for CV proof) |
+| **Play Store Privacy** | Both apps launch **100% free** (no paid IAPs on Personal Play Console account) so home address stays private. Both require 12 testers × 14 consecutive days closed testing |
+
+---
+
+## 4. Extensibility & Edge Cases Backlog (Keep Architecture Decoupled!)
+> **CRITICAL ENGINEERING RULE:** Keep v1.0 UI simple and fast to ship, **but** design our D1 + Room schema and domain models so these real-world PG features plug in cleanly later with **zero breaking schema rewrites**:
+
+1. **Flexible Floors & Wings (`floors` table):** Never hardcode integer floor numbers (`1, 2, 3`). Support dynamic floor creation, custom labels (`Ground Floor`, `1st Floor`, `Terrace`, `Wing A - Floor 2`), ordering (`sort_order`), and bulk room generation per floor.
+2. **Configurable Room Types & Facilities (`room_types` + `amenities`):** Owners should be able to define room types based on **facilities** (`AC`, `Attached Bath`, `Balcony`, `Geyser`, `Study Table`, `Cupboard`), **bed capacity** (`1/2/3/4+ sharing`), and **default price**, while allowing **per-room or per-bed rent overrides** (e.g., corner bed or window bed priced differently).
+   - *v1.0 UX:* Keep it simple with "+ Add Floor", "+ Add Room" (pick quick Room Type preset like *AC 2-Sharing* or custom rent/beds).
+   - *Future v1.1+ UX:* Full "Manage Floors & Room Types" builder + facility filter chips — powered by the exact same normalized tables!
+3. **Flexible Billing Cycles:** Default to 1st-of-month calendar billing in v1.0, but store `billing_cycle_type` (`CALENDAR_MONTH` vs. `JOIN_DATE_ANNIVERSARY`) on `properties`/`tenancies` so anniversary billing works later without migration pain.
+4. **Electricity Modes per Room:** Store `electricity_billing_mode` (`SUB_METER`, `FIXED_MONTHLY`, `INCLUDED_IN_RENT`) on each room so PGs with mixed AC/non-AC rules work cleanly.
+5. **Mid-Month Bed Transfer:** Model `tenancies` with `bed_id` + effective dates (or a future `bed_transfer_history` table) so moving a tenant from Room 101 → Room 204 mid-month preserves historical invoices and electricity splits.
+6. **Custom Recurring & One-Time Add-Ons:** Store invoice line items (`invoice_items` table: `RENT`, `ELECTRICITY`, `FOOD`, `LAUNDRY`, `PARKING`, `LATE_FEE`, `CUSTOM`) instead of hardcoding fixed columns only — allows any PG to add custom charges effortlessly.
+
+---
+
+## 5. Documentation Index
+- [`docs/CONTEXT.md`](./CONTEXT.md) — Living tracker, design references, edge cases, phase checklists, iteration log
+- [`docs/SETUP.md`](./SETUP.md) — Multi-device developer setup, personal Git isolation, secrets & build guide
+- [`docs/ARCHITECTURE.md`](./ARCHITECTURE.md) — Module graph, naming conventions, decoupled DB schema, offline sync spec, performance rules, CI/CD spec
+- [`docs/UI_DESIGN_SPEC.md`](./UI_DESIGN_SPEC.md) — Complete Stitch screen inventory & UX flows for both apps
+- [`docs/designs/stitch_export/staylynf_design_system.md`](./designs/stitch_export/staylynf_design_system.md) — Canonical design system tokens
+
+---
+
+## 6. Current Status & Roadmap
+- **Active Phase:** `Phase 0C — Monorepo Refactor, Design System & CI/CD Bootstrap`
+- **Next Immediate Step:** Complete the Phase 0C checklist below piece by piece.
+
+| Phase | Milestone | Status |
+| :--- | :--- | :--- |
+| **Phase 0A** | Project init + Docs (`CONTEXT.md`, `ARCHITECTURE.md`, `UI_DESIGN_SPEC.md`) | **Done** |
+| **Phase 0B** | UI Design in Google Stitch + Figma Dev link + Design System tokens saved | **Done** |
+| **Phase 0C** | Multi-module monorepo refactor (`:app-owner`, `:app-tenant`, `:core:*`), `:core:designsystem` implementation, GitHub + Jira CI PR gate | **Next (In Progress)** |
+| **Phase 1** | Cloudflare Workers + D1 (decoupled schema) + R2 + Firebase Auth/FCM Backend (`backend/`) | Pending |
+| **Phase 2** | Shared Core Modules (`model`, `database`, `network`, `sync`, `auth`, `pdf`) | Pending |
+| **Phase 3** | *StayLynf Manager* (`:app-owner`) full feature implementation | Pending |
+| **Phase 4** | *StayLynf Resident* (`:app-tenant`) full feature implementation | Pending |
+| **Phase 5** | Baseline Profiles, R8 audit, Dockerized `Jenkinsfile`, Play Store 12-tester closed test & Launch | Pending |
+
+---
+
+## 7. Next Phase Checklist (`Phase 0C` — Piece by Piece)
+- [x] **0C.1 — Design Access:** Figma plugin connected & verified! All 21 screen frames (`1:3` through `1:1977`) mapped into Section 2 above.
+- [x] **0C.2 — Monorepo Gradle Setup:** Refactored single `:app` into `:app-owner` (`com.nuvi.staylynf.owner`), `:app-tenant` (`com.nuvi.staylynf.tenant`), and 8 clean `:core:*` modules (`common`, `model`, `designsystem`, `auth`, `database`, `network`, `sync`, `pdf`). Updated `libs.versions.toml` with full production dependency catalog and verified dual-app debug build (`BUILD SUCCESSFUL` with Configuration Cache).
+- [x] **0C.3 — `:core:designsystem` Implementation:** Bundled offline-safe `Plus Jakarta Sans` & `Inter` TTF fonts, implemented `StayLynfTheme` (exact hex palette + dark mode + `tnum` typography + spacing + shapes), built full reusable Compose UI Kit (`StatusPill`, `StayLynfButton`, `StayLynfCard`, `MetricSummaryCard`, `StayLynfTextField`, `MoneyText`, `SyncStatusPill`, `OfflineSyncBanner`, `StayLynfBottomBar`) with previews, wired into both `:app-owner` and `:app-tenant`, and verified dual-app build (`BUILD SUCCESSFUL`).
+- [ ] **0C.4 — GitHub + Jira Cloud Free CI Gate:** Connect Git repo, create Jira Cloud Free project (`PG`), install "GitHub for Jira", add `.github/workflows/pr-check.yml` (Jira ticket key validator + `ktlint` + `detekt` + unit tests + build both `:app-owner` and `:app-tenant`).
+
+---
+
+## 8. Iteration Log
+- **2026-12-27 (Iteration 0):** Android Studio project initialized at `Staylynf/` (`com.nuvi.staylynf`). Created persistent documentation backbone (`CONTEXT.md`, `ARCHITECTURE.md`, `UI_DESIGN_SPEC.md`).
+- **2026-12-27 (Iteration 1):** Phase 0B completed. Saved Figma Dev link (`QPtsWEziporiYtx1JHOZaB`), extracted Stitch Design System (`staylynf_design_system.md` + `docs/Style/*.png`). Added decoupled extensibility requirements (dynamic floors/wings, configurable room types & facilities, flexible invoice line items, billing cycles, bed transfers) and Phase 0C execution checklist.
+- **2026-12-27 (Iteration 2):** Step 0C.2 completed. Refactored project into 10-module monorepo (`:app-owner`, `:app-tenant`, `:core:{common,model,designsystem,auth,database,network,sync,pdf}`). Verified both debug APKs and all core modules compile cleanly (`BUILD SUCCESSFUL in 18s`). Note: Gradle builds use Android Studio JBR at `/Applications/Android Studio.app/Contents/jbr/Contents/Home`.
+- **2026-12-27 (Iteration 3):** Step 0C.3 completed. Built `:core:designsystem` 1:1 from `staylynf_design_system.md` (bundled `Plus Jakarta Sans` + `Inter` TTFs, `StayLynfTheme`, semantic colors, `tnum` numeric styles, and 7 reusable Compose component files with previews). Wired `StayLynfTheme` into `OwnerMainActivity` and `TenantMainActivity` and verified both APKs (`BUILD SUCCESSFUL in 24s`).
