@@ -36,6 +36,10 @@ import com.nuvi.staylynf.core.designsystem.component.BottomNavDestination
 import com.nuvi.staylynf.core.designsystem.component.StayLynfBottomBar
 import com.nuvi.staylynf.core.pdf.StayLynfPdfGenerator
 import com.nuvi.staylynf.tenant.data.TenantSyncRepository
+import com.nuvi.staylynf.tenant.ui.bills.ResidentBillsScreen
+import com.nuvi.staylynf.tenant.ui.home.ResidentHomeRoute
+import com.nuvi.staylynf.tenant.ui.home.ResidentHomeViewModel
+import com.nuvi.staylynf.tenant.ui.home.ResidentInvoiceUi
 import com.nuvi.staylynf.tenant.ui.join.ResidentJoinPgRoute
 import com.nuvi.staylynf.tenant.ui.join.ResidentJoinViewModel
 import kotlinx.collections.immutable.persistentListOf
@@ -149,6 +153,10 @@ private fun TenantMainShell(
     }
 
     var currentTab by rememberSaveable { mutableStateOf(TenantRoutes.TAB_HOME) }
+    var pendingPayInvoice by remember { mutableStateOf<ResidentInvoiceUi?>(null) }
+    val homeViewModel: ResidentHomeViewModel = viewModel(
+        factory = ResidentHomeViewModel.Factory(database, syncRepository),
+    )
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -162,8 +170,23 @@ private fun TenantMainShell(
     ) { innerPadding ->
         val tabModifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding())
         when (currentTab) {
-            TenantRoutes.TAB_HOME -> ResidentPlaceholderTab("Home", tabModifier)
-            TenantRoutes.TAB_BILLS -> ResidentPlaceholderTab("Bills & Receipts", tabModifier)
+            TenantRoutes.TAB_HOME -> ResidentHomeRoute(
+                viewModel = homeViewModel,
+                onOpenBills = { currentTab = TenantRoutes.TAB_BILLS },
+                onOpenPayUpi = { invoice ->
+                    pendingPayInvoice = invoice
+                    currentTab = TenantRoutes.TAB_BILLS
+                },
+                onOpenIssues = { currentTab = TenantRoutes.TAB_ISSUES },
+                modifier = tabModifier,
+            )
+            TenantRoutes.TAB_BILLS -> ResidentBillsScreen(
+                viewModel = homeViewModel,
+                pdfGenerator = pdfGenerator,
+                initialPayInvoice = pendingPayInvoice,
+                onClearInitialPayInvoice = { pendingPayInvoice = null },
+                modifier = tabModifier,
+            )
             TenantRoutes.TAB_ISSUES -> ResidentPlaceholderTab("Maintenance & Issues", tabModifier)
             else -> ResidentPlaceholderTab("My PG & Profile", tabModifier)
         }
