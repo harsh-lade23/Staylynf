@@ -24,10 +24,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.nuvi.staylynf.core.database.StayLynfDatabase
 import com.nuvi.staylynf.core.designsystem.component.BottomNavDestination
 import com.nuvi.staylynf.core.designsystem.component.StayLynfBottomBar
@@ -36,17 +39,26 @@ import com.nuvi.staylynf.owner.ui.dashboard.OwnerDashboardRoute
 import com.nuvi.staylynf.owner.ui.dashboard.OwnerDashboardViewModel
 import com.nuvi.staylynf.owner.ui.onboarding.PropertySetupRoute
 import com.nuvi.staylynf.owner.ui.onboarding.PropertySetupViewModel
+import com.nuvi.staylynf.owner.ui.rooms.AddTenantScreen
+import com.nuvi.staylynf.owner.ui.rooms.RoomDetailScreen
+import com.nuvi.staylynf.owner.ui.rooms.RoomsRoute
+import com.nuvi.staylynf.owner.ui.rooms.RoomsViewModel
 import kotlinx.collections.immutable.persistentListOf
 
 object OwnerRoutes {
     const val LOGIN = "login"
     const val PROPERTY_SETUP = "property_setup"
     const val MAIN_SHELL = "main_shell"
+    const val ROOM_DETAIL = "room_detail/{roomId}"
+    const val ADD_TENANT = "add_tenant/{roomId}/{bedId}"
 
     const val TAB_HOME = "tab_home"
     const val TAB_ROOMS = "tab_rooms"
     const val TAB_RENT = "tab_rent"
     const val TAB_ISSUES = "tab_issues"
+
+    fun roomDetail(roomId: String) = "room_detail/$roomId"
+    fun addTenant(roomId: String, bedId: String) = "add_tenant/$roomId/$bedId"
 }
 
 @Composable
@@ -55,6 +67,10 @@ fun OwnerNavHost(
     modifier: Modifier = Modifier,
 ) {
     val navController = rememberNavController()
+    // Shared RoomsViewModel across Rooms tab, RoomDetail, and AddTenant for instant state sync
+    val roomsViewModel: RoomsViewModel = viewModel(
+        factory = RoomsViewModel.Factory(database),
+    )
 
     NavHost(
         navController = navController,
@@ -63,13 +79,8 @@ fun OwnerNavHost(
     ) {
         composable(OwnerRoutes.LOGIN) {
             ManagerLoginScreen(
-                onSendOtp = {
-                    // Firebase Phone Auth OTP verification will plug in here; proceed to Property Setup
-                    navController.navigate(OwnerRoutes.PROPERTY_SETUP)
-                },
-                onContinueWithGoogle = {
-                    navController.navigate(OwnerRoutes.PROPERTY_SETUP)
-                },
+                onSendOtp = { navController.navigate(OwnerRoutes.PROPERTY_SETUP) },
+                onContinueWithGoogle = { navController.navigate(OwnerRoutes.PROPERTY_SETUP) },
             )
         }
 
@@ -89,13 +100,80 @@ fun OwnerNavHost(
         }
 
         composable(OwnerRoutes.MAIN_SHELL) {
-            OwnerMainShell(database = database)
+            OwnerMainShell(
+                database = database,
+                roomsViewModel = roomsViewModel,
+                onOpenRoomDetail = { roomId ->
+                    navController.navigate(OwnerRoutes.roomDetail(roomId))
+                },
+                onOpenAddTenant = { roomId, bedId ->
+                    navController.navigate(OwnerRoutes.addTenant(roomId, bedId))
+                },
+            )
+        }
+
+        composable(
+            route = OwnerRoutes.ROOM_DETAIL,
+            arguments = listOf(navArgument("roomId") { type = NavType.StringType }),
+        ) { backStackEntry ->
+            val roomId = backStackEntry.arguments?.getString("roomId").orEmpty()
+            val roomsState by roomsViewModel.uiState.collectAsStateWithLifecycle()
+            val room = roomsState.allRooms.firstOrNull { it.id == roomId }
+            if (room != null) {
+                RoomDetailScreen(
+                    room = room,
+                    onBack = { navController.popBackStack() },
+                    onLogMeterReading = { /* Wired in Step 3.4 */ },
+                    onAssignNewTenant = { bedId ->
+                        navController.navigate(OwnerRoutes.addTenant(room.id, bedId))
+                    },
+                    onSettleExit = { /* Wired in Step 3.4 */ },
+                )
+            }
+        }
+
+        composable(
+            route = OwnerRoutes.ADD_TENANT,
+            arguments = listOf(
+                navArgument("roomId") { type = NavType.StringType },
+                navArgument("bedId") { type = NavType.StringType },
+            ),
+        ) { backStackEntry ->
+            val roomId = backStackEntry.arguments?.getString("roomId").orEmpty()
+            val bedId = backStackEntry.arguments?.getString("bedId").orEmpty()
+            val room = roomsViewModel.getRoomById(roomId)
+            val bed = room?.beds?.firstOrNull { it.id == bedId }
+
+            AddTenantScreen(
+                roomNumber = room?.roomNumber ?: "Room",
+                bedLabel = bed?.label ?: "Bed",
+                defaultMonthlyRent = bed?.monthlyRent ?: room?.baseRent ?: 9500.0,
+                onBack = { navController.popBackStack() },
+                onSaveTenant = { name, phone, moveIn, rent, deposit, notice ->
+                    roomsViewModel.onboardTenant(
+                        roomId = roomId,
+                        bedId = bedId,
+                        tenantName = name,
+                        tenantPhone = phone,
+                        moveInDate = moveIn,
+                        monthlyRent = rent,
+                        securityDeposit = deposit,
+                        noticePeriodDays = notice,
+                    )
+                },
+                onDoneAfterInvite = { navController.popBackStack() },
+            )
         }
     }
 }
 
 @Composable
-private fun OwnerMainShell(database: StayLynfDatabase) {
+private fun OwnerMainShell(
+    database: StayLynfDatabase,
+    roomsViewModel: RoomsViewModel,
+    onOpenRoomDetail: (roomId: String) -> Unit,
+    onOpenAddTenant: (roomId: String, bedId: String) -> Unit,
+) {
     val destinations = remember {
         persistentListOf(
             BottomNavDestination(
@@ -137,6 +215,7 @@ private fun OwnerMainShell(database: StayLynfDatabase) {
             )
         },
     ) { innerPadding ->
+        val bottomPadModifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding())
         when (currentTab) {
             OwnerRoutes.TAB_HOME -> {
                 val dashboardVm: OwnerDashboardViewModel = viewModel(
@@ -148,7 +227,15 @@ private fun OwnerMainShell(database: StayLynfDatabase) {
                     onOpenRentLedger = { currentTab = OwnerRoutes.TAB_RENT },
                     onOpenRooms = { currentTab = OwnerRoutes.TAB_ROOMS },
                     onOpenIssues = { currentTab = OwnerRoutes.TAB_ISSUES },
-                    modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding()),
+                    modifier = bottomPadModifier,
+                )
+            }
+            OwnerRoutes.TAB_ROOMS -> {
+                RoomsRoute(
+                    viewModel = roomsViewModel,
+                    onRoomClick = onOpenRoomDetail,
+                    onAddTenantClick = onOpenAddTenant,
+                    modifier = bottomPadModifier,
                 )
             }
             else -> {
@@ -164,7 +251,7 @@ private fun OwnerMainShell(database: StayLynfDatabase) {
                         style = MaterialTheme.typography.headlineMedium,
                     )
                     Text(
-                        text = "Rooms, Rent & Issues coming in Steps 3.3 – 3.5",
+                        text = "Rent Ledger & Issues coming in Steps 3.4 – 3.5",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
