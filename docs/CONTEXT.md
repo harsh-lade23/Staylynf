@@ -103,7 +103,9 @@
 - [x] **1.1 — Backend Bootstrap (`backend/`):** Cloudflare Workers + Hono + TypeScript + `wrangler.toml` (D1/R2 bindings) + `GET /api/v1/health` + Vitest tests + added `Backend Typecheck & Test` job to `.github/workflows/pr-check.yml`.
 - [x] **1.2 — Decoupled D1 Schema & Migrations:** Implemented 14 normalized Drizzle SQLite tables (`users`, `properties`, `property_staff`, `floors`, `room_types`, `rooms`, `beds`, `tenancies`, `meter_readings`, `invoices`, `invoice_items`, `payments` with unique `client_mutation_id`, `complaints`, `notices`), generated SQL migration (`backend/drizzle/0000_*.sql`), verified DDL in SQLite with `PRAGMA foreign_keys = ON`, and added smart path filtering (`dorny/paths-filter`) to `.github/workflows/pr-check.yml`.
 - [x] **1.3 — Firebase JWT Auth & RBAC Middleware:** Implemented edge-native RS256 Firebase ID token verification via `jose` + Google JWKS (`backend/src/middleware/auth.ts`), multi-tenant property isolation + granular Warden RBAC guard (`backend/src/middleware/rbac.ts`), `GET /api/v1/auth/me`, and 5 Vitest security tests (`7/7` passing).
-- [ ] **1.4 — Core v1.0 REST Endpoints + R2 Presigned Media + FCM Push + Live Deploy.**
+- [x] **1.4A — Properties, Floors, Room Types, Rooms, Beds & Tenant Invite APIs:** Implemented Zod-validated + RBAC-guarded REST endpoints (`properties.ts`, `rooms.ts`, `tenancies.ts`) with starter Floor/RoomType seeding, auto-bed generation, rent-override resolution, KYC privacy masking for Wardens, and 6-digit Invite Code join flow.
+- [ ] **1.4B — Billing Math Engine (Electricity Proration + Exit Settlement) + Idempotent Split-Payment Ledger + Complaints & Notices APIs.**
+- [ ] **1.4C — R2 Presigned Media Upload + FCM Push Helper + Live Cloudflare Free Tier Deploy.**
 
 ---
 
@@ -116,3 +118,4 @@
 - **2026-12-27 (Iteration 5):** PR #1 merged to `main` (`db241b4`). Started Phase 1 on branch `feat/PG-2-backend-bootstrap`: scaffolded `backend/` (Cloudflare Workers + Hono + TypeScript + Drizzle/Wrangler config + `/api/v1/health` + Vitest tests) and added `Backend Typecheck & Test` to GitHub Actions PR gate.
 - **2026-12-27 (Iteration 6):** PR #2 merged to `main` (`1daebf3`). Completed Step 1.2 on `feat/PG-3-d1-schema-migrations`: built 14-table decoupled Drizzle D1 schema (`backend/src/db/schema.ts`), generated & SQLite-verified initial SQL migration (`backend/drizzle/`), and added monorepo path-filtering to `.github/workflows/pr-check.yml` so backend PRs skip Android Gradle builds.
 - **2026-12-27 (Iteration 7):** Completed Step 1.3 on `feat/PG-4-auth-rbac-middleware`: added `jose` Web Crypto RS256 Firebase JWKS auth middleware (`auth.ts`), multi-tenant property RBAC & Warden permission guard (`rbac.ts`), `/api/v1/auth/me`, and RBAC security tests (`7/7` passing in 7ms).
+- **2026-12-27 (Iteration 8):** PR #4 merged (`cffc890`). Completed Step 1.4A on `feat/PG-5-property-room-tenant-apis`: built Properties, Dynamic Floors, Room Types, Rooms/Beds (auto-bed generation + rent override priority), and Tenant Onboarding + 6-digit Invite Code Join APIs (`properties.ts`, `rooms.ts`, `tenancies.ts`). Verified `tsc --noEmit` & `7/7` tests.

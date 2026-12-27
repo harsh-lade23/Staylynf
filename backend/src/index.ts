@@ -2,6 +2,9 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
 import { authRoutes } from "./routes/auth";
+import { propertyRoutes } from "./routes/properties";
+import { roomRoutes } from "./routes/rooms";
+import { tenancyRoutes } from "./routes/tenancies";
 import type { AppBindings } from "./types";
 
 export const app = new Hono<AppBindings>();
@@ -27,8 +30,11 @@ app.get("/api/v1/health", (c) => {
   });
 });
 
-// Protected routes
+// Protected API v1 routes
 app.route("/api/v1/auth", authRoutes);
+app.route("/api/v1/properties", propertyRoutes);
+app.route("/api/v1/properties", roomRoutes);
+app.route("/api/v1", tenancyRoutes);
 
 // Consistent JSON 404 for unknown routes
 app.notFound((c) => {
