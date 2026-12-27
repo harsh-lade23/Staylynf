@@ -40,8 +40,10 @@ import com.nuvi.staylynf.tenant.ui.bills.ResidentBillsScreen
 import com.nuvi.staylynf.tenant.ui.home.ResidentHomeRoute
 import com.nuvi.staylynf.tenant.ui.home.ResidentHomeViewModel
 import com.nuvi.staylynf.tenant.ui.home.ResidentInvoiceUi
+import com.nuvi.staylynf.tenant.ui.issues.ResidentIssuesScreen
 import com.nuvi.staylynf.tenant.ui.join.ResidentJoinPgRoute
 import com.nuvi.staylynf.tenant.ui.join.ResidentJoinViewModel
+import com.nuvi.staylynf.tenant.ui.profile.ResidentMyPgScreen
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.flow.first
 
@@ -187,21 +189,18 @@ private fun TenantMainShell(
                 onClearInitialPayInvoice = { pendingPayInvoice = null },
                 modifier = tabModifier,
             )
-            TenantRoutes.TAB_ISSUES -> ResidentPlaceholderTab("Maintenance & Issues", tabModifier)
-            else -> ResidentPlaceholderTab("My PG & Profile", tabModifier)
+            TenantRoutes.TAB_ISSUES -> ResidentIssuesScreen(
+                database = database,
+                syncRepository = syncRepository,
+                modifier = tabModifier,
+            )
+            else -> ResidentMyPgScreen(
+                authManager = authManager,
+                database = database,
+                syncRepository = syncRepository,
+                onLoggedOut = onLoggedOut,
+                modifier = tabModifier,
+            )
         }
-    }
-}
-
-@Composable
-private fun ResidentPlaceholderTab(title: String, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(text = title, style = MaterialTheme.typography.headlineMedium)
     }
 }
