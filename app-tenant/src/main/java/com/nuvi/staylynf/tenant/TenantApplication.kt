@@ -1,0 +1,63 @@
+package com.nuvi.staylynf.tenant
+
+import android.app.Application
+import com.nuvi.staylynf.core.auth.AuthTokenProvider
+import com.nuvi.staylynf.core.database.StayLynfDatabase
+import com.nuvi.staylynf.core.network.NetworkFactory
+import com.nuvi.staylynf.core.network.StayLynfApiService
+import com.nuvi.staylynf.core.pdf.StayLynfPdfGenerator
+import com.nuvi.staylynf.core.sync.OutboxSyncEngine
+import com.nuvi.staylynf.core.sync.SyncCoordinator
+import com.nuvi.staylynf.core.sync.SyncDependenciesProvider
+import com.nuvi.staylynf.core.sync.WorkManagerSyncCoordinator
+
+/**
+ * Application entry point & clean dependency container for StayLynf Resident (:app-tenant).
+ */
+class TenantApplication : Application() {
+
+    lateinit var database: StayLynfDatabase
+        private set
+
+    lateinit var apiService: StayLynfApiService
+        private set
+
+    lateinit var syncCoordinator: SyncCoordinator
+        private set
+
+    lateinit var pdfGenerator: StayLynfPdfGenerator
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+
+        database = StayLynfDatabase.build(this)
+
+        val tokenProvider = object : AuthTokenProvider {
+            override suspend fun getIdToken(forceRefresh: Boolean): String? = null
+        }
+
+        val okHttp = NetworkFactory.createOkHttpClient(
+            tokenProvider = tokenProvider,
+            isDebug = BuildConfig.DEBUG,
+            devUserIdProvider = { if (BuildConfig.DEBUG) "dev-tenant-1" else null },
+            devRoleProvider = { if (BuildConfig.DEBUG) "TENANT" else null },
+        )
+
+        apiService = NetworkFactory.createApiService(
+            baseUrl = DEFAULT_LOCAL_API_URL,
+            okHttpClient = okHttp,
+        )
+
+        SyncDependenciesProvider.outboxSyncEngine = OutboxSyncEngine(
+            outboxDao = database.syncOutboxDao(),
+            apiService = apiService,
+        )
+        syncCoordinator = WorkManagerSyncCoordinator(this)
+        pdfGenerator = StayLynfPdfGenerator(this)
+    }
+
+    companion object {
+        private const val DEFAULT_LOCAL_API_URL = "http://10.0.2.2:8787/"
+    }
+}
