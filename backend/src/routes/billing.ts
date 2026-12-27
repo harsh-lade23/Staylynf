@@ -469,7 +469,10 @@ billingRoutes.get("/tenancies/my-invoices", async (c) => {
   const db = createDb(c.env.DB);
 
   const stay = await db.query.tenancies.findFirst({
-    where: eq(tenancies.tenantUserId, userId),
+    where: and(
+      eq(tenancies.tenantUserId, userId),
+      inArray(tenancies.status, ["ACTIVE", "ON_NOTICE"]),
+    ),
   });
   if (!stay) return c.json({ invoices: [] });
 
@@ -514,7 +517,10 @@ billingRoutes.post(
     const db = createDb(c.env.DB);
 
     const stay = await db.query.tenancies.findFirst({
-      where: eq(tenancies.tenantUserId, userId),
+      where: and(
+        eq(tenancies.tenantUserId, userId),
+        inArray(tenancies.status, ["ACTIVE", "ON_NOTICE"]),
+      ),
     });
     if (!stay) {
       return c.json({ error: "FORBIDDEN", message: "No active PG stay linked to your account" }, 403);

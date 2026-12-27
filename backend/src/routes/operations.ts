@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import {
@@ -59,9 +59,12 @@ operationsRoutes.post(
     const db = createDb(c.env.DB);
 
     const stay = await db.query.tenancies.findFirst({
-      where: eq(tenancies.tenantUserId, userId),
+      where: and(
+        eq(tenancies.tenantUserId, userId),
+        inArray(tenancies.status, ["ACTIVE", "ON_NOTICE"]),
+      ),
     });
-    if (!stay || stay.status === "EXITED") {
+    if (!stay) {
       return c.json({ error: "FORBIDDEN", message: "No active PG stay found" }, 403);
     }
 
@@ -90,7 +93,10 @@ operationsRoutes.get("/tenancies/my-complaints", async (c) => {
   const db = createDb(c.env.DB);
 
   const stay = await db.query.tenancies.findFirst({
-    where: eq(tenancies.tenantUserId, userId),
+    where: and(
+      eq(tenancies.tenantUserId, userId),
+      inArray(tenancies.status, ["ACTIVE", "ON_NOTICE"]),
+    ),
   });
   if (!stay) return c.json({ complaints: [] });
 
