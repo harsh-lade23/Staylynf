@@ -2,6 +2,8 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
 import { authRoutes } from "./routes/auth";
+import { billingRoutes } from "./routes/billing";
+import { operationsRoutes } from "./routes/operations";
 import { propertyRoutes } from "./routes/properties";
 import { roomRoutes } from "./routes/rooms";
 import { tenancyRoutes } from "./routes/tenancies";
@@ -35,6 +37,8 @@ app.route("/api/v1/auth", authRoutes);
 app.route("/api/v1/properties", propertyRoutes);
 app.route("/api/v1/properties", roomRoutes);
 app.route("/api/v1", tenancyRoutes);
+app.route("/api/v1", billingRoutes);
+app.route("/api/v1", operationsRoutes);
 
 // Consistent JSON 404 for unknown routes
 app.notFound((c) => {
