@@ -57,10 +57,21 @@ mediaRoutes.post(
       );
     }
 
+    const bucket = c.env.MEDIA_BUCKET;
+    if (!bucket) {
+      return c.json(
+        {
+          error: "MEDIA_STORAGE_UNAVAILABLE",
+          message: "Cloudflare R2 media storage is not enabled on this deployment yet",
+        },
+        503,
+      );
+    }
+
     const filename = `${crypto.randomUUID()}.${ext}`;
     const r2Key = `${propertyId}/${category}/${filename}`;
 
-    await c.env.MEDIA_BUCKET.put(r2Key, bytes, {
+    await bucket.put(r2Key, bytes, {
       httpMetadata: { contentType },
       customMetadata: {
         propertyId,
@@ -106,8 +117,19 @@ mediaRoutes.get(
       );
     }
 
+    const bucket = c.env.MEDIA_BUCKET;
+    if (!bucket) {
+      return c.json(
+        {
+          error: "MEDIA_STORAGE_UNAVAILABLE",
+          message: "Cloudflare R2 media storage is not enabled on this deployment yet",
+        },
+        503,
+      );
+    }
+
     const r2Key = `${propertyId}/${category}/${filename}`;
-    const object = await c.env.MEDIA_BUCKET.get(r2Key);
+    const object = await bucket.get(r2Key);
     if (!object) {
       return c.json({ error: "NOT_FOUND", message: "Media file not found" }, 404);
     }

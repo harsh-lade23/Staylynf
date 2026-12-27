@@ -47,7 +47,7 @@ class OwnerApplication : Application() {
         )
 
         apiService = NetworkFactory.createApiService(
-            baseUrl = DEFAULT_LOCAL_API_URL,
+            baseUrl = LIVE_API_URL,
             okHttpClient = okHttp,
         )
 
@@ -60,7 +60,7 @@ class OwnerApplication : Application() {
     }
 
     companion object {
-        // Android emulator localhost alias for local `wrangler dev` (replaced with Cloudflare URL on deploy)
-        private const val DEFAULT_LOCAL_API_URL = "http://10.0.2.2:8787/"
+        // Live Cloudflare Workers + D1 API (APAC region, ₹0 free tier)
+        const val LIVE_API_URL = "https://staylynf-api.staylynf-api.workers.dev/"
     }
 }

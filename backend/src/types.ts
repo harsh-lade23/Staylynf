@@ -25,7 +25,7 @@ export const DEFAULT_WARDEN_PERMISSIONS: WardenPermissions = {
  */
 export interface Env {
   DB: D1Database;
-  MEDIA_BUCKET: R2Bucket;
+  MEDIA_BUCKET?: R2Bucket;
   ENVIRONMENT: string;
   FIREBASE_PROJECT_ID?: string;
   FIREBASE_SERVICE_ACCOUNT_JSON?: string;
