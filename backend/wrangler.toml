@@ -1,0 +1,19 @@
+name = "staylynf-api"
+main = "src/index.ts"
+compatibility_date = "2025-03-20"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+ENVIRONMENT = "development"
+
+# Local D1 SQLite database binding (id will be replaced with real Cloudflare D1 UUID before remote deploy)
+[[d1_databases]]
+binding = "DB"
+database_name = "staylynf-db"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "drizzle"
+
+# Local R2 object storage binding for KYC docs, UPI screenshots, meter & complaint photos
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "staylynf-media"

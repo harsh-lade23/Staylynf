@@ -1,0 +1,52 @@
+import { Hono } from "hono";
+import { cors } from "hono/cors";
+import { logger } from "hono/logger";
+import type { AppBindings } from "./types";
+
+export const app = new Hono<AppBindings>();
+
+// Global middleware: structured request logging & CORS
+app.use("*", logger());
+app.use(
+  "/api/*",
+  cors({
+    origin: "*",
+    allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowHeaders: ["Authorization", "Content-Type", "X-Client-Mutation-Id"],
+  }),
+);
+
+// Public health check endpoint (used by uptime monitors & smoke tests)
+app.get("/api/v1/health", (c) => {
+  return c.json({
+    status: "ok",
+    service: "staylynf-api",
+    environment: c.env?.ENVIRONMENT ?? "development",
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// Consistent JSON 404 for unknown routes
+app.notFound((c) => {
+  return c.json(
+    {
+      error: "NOT_FOUND",
+      message: `Route ${c.req.method} ${c.req.path} does not exist`,
+    },
+    404,
+  );
+});
+
+// Global error handler — never leaks stack traces to clients
+app.onError((err, c) => {
+  console.error("Unhandled API error:", err);
+  return c.json(
+    {
+      error: "INTERNAL_SERVER_ERROR",
+      message: "Something went wrong. Please try again.",
+    },
+    500,
+  );
+});
+
+export default app;
