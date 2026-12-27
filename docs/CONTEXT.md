@@ -83,8 +83,8 @@
 ---
 
 ## 6. Current Status & Roadmap
-- **Active Phase:** `Phase 3 — StayLynf Manager (:app-owner) UI & Offline-First Flows`
-- **Next Immediate Step:** Build StayLynf Manager piece by piece directly from Figma frames (`QPtsWEziporiYtx1JHOZaB`): 3.1 Navigation Shell & Auth/Property Onboarding (`1:3`, `1:58`) → 3.2 Owner & Warden Dashboards (`1:133`, `1:283`) → 3.3 Rooms, Beds & Tenant Invite Flow (`1:430`, `1:567`, `1:679`, `1:770`) → 3.4 Rent Ledger, Split Payments, Electricity & Exit Settlement (`1:817`, `1:965`, `1:1058`, `1:1133`, `1:1225`) → 3.5 Issues, Notices & Staff RBAC (`1:1311`, `1:1433`).
+- **Active Phase:** `Phase 4 — StayLynf Resident (:app-tenant) UI & Privacy-First Flows`
+- **Next Immediate Step:** Build StayLynf Resident piece by piece directly from Figma frames (`QPtsWEziporiYtx1JHOZaB`): 4.1 Resident Join PG & 4-Tab Nav Shell (`1:1744`) → 4.2 Resident Home, Bills & Pay via UPI (`1:1797`, `1:1888`, `1:1977`) → 4.3 Maintenance Issues & My PG / Move-Out Estimator (`1:1530`, `1:1618`).
 
 | Phase | Milestone | Status |
 | :--- | :--- | :--- |
@@ -93,20 +93,18 @@
 | **Phase 0C** | Multi-module monorepo refactor (`:app-owner`, `:app-tenant`, `:core:*`), `:core:designsystem`, GitHub + Jira CI PR gate | **Done** |
 | **Phase 1** | Cloudflare Workers + D1 (decoupled schema) + R2 + Firebase Auth/FCM Backend (`backend/`) | **Done** *(ready for Cloudflare deploy whenever keys are added)* |
 | **Phase 2** | Shared Core Modules (`model`, `database`, `network`, `sync`, `auth`, `pdf`) + App Containers | **Done** |
-| **Phase 3** | *StayLynf Manager* (`:app-owner`) full feature implementation (from Figma) | **Next (In Progress)** |
-| **Phase 4** | *StayLynf Resident* (`:app-tenant`) full feature implementation | Pending |
+| **Phase 3** | *StayLynf Manager* (`:app-owner`) full feature implementation (from Figma — all 15 frames) | **Done** |
+| **Phase 4** | *StayLynf Resident* (`:app-tenant`) full feature implementation (from Figma — all 6 frames) | **Next (Ready)** |
 | **Phase 5** | Baseline Profiles, R8 audit, Dockerized `Jenkinsfile`, Play Store 12-tester closed test & Launch | Pending |
 
 ---
 
-## 7. Active Phase Checklist (`Phase 3` — StayLynf Manager `:app-owner` from Figma)
-- [x] **3.1 — Navigation Shell, Login & Property Setup (`1:3`, `1:58`):** Implemented pixel-faithful Figma Login (`ManagerLoginScreen` with `+91` prefix box, 10-digit validation, Google button, trust footer), Set Up Your PG (`PropertySetupScreen` + `PropertySetupViewModel` persisting Property + starter Floor 1 + 2 starter Room Types directly to Room SSOT), vector brand/Google icons, and 4-tab Navigation Compose shell (`OwnerNavHost`). Verified `BUILD SUCCESSFUL`.
-- [x] **3.2 — Owner & Warden Home Dashboards (`1:133`, `1:283`):** Implemented pixel-faithful Figma Owner & Warden Home Dashboards (`OwnerDashboardScreen`, `OwnerDashboardViewModel`), wired live Room `observeProperties()` + `observePendingCount()` for the top Sync pill, Role-aware Hero Card (Collection Progress for Owner / Today's Tasks hiding total ₹ revenue for Warden), Urgent Action Strip, Quick Actions 2×2 grid, and Recent Activity feed (`BUILD SUCCESSFUL in 3s`).
-- [x] **3.3 — Rooms, Beds & Tenant Onboarding (`1:430`, `1:567`, `1:679`, `1:770`):** Implemented pixel-faithful Figma `RoomsScreen` (dynamic floor chips, bed filter pills, 2-column visual bed grid, `+ Add Room` dialog), `RoomDetailScreen` (Sub-Meter card, Occupied/On-Notice/Dashed-Vacant bed cards with Call/WhatsApp & Settle Exit), `AddTenantScreen` (full form + dashed KYC box + `ModalBottomSheet` 6-digit Invite Code with real WhatsApp share & Clipboard copy), and `RoomsViewModel` persisting to Room SSOT (`BUILD SUCCESSFUL in 2s`).
-- [x] **3.4 — Rent Ledger, Split Payments, Electricity & Exit Settlement (`1:817`, `1:965`, `1:1058`, `1:1133`, `1:1225`):** Implemented pixel-faithful Figma `RentLedgerScreen`, `InvoiceDetailScreen` + `RecordPaymentSheet` (wired atomically to Room `recordOfflinePaymentTransaction` + `sync_outbox` + WorkManager), `ElectricityBillingScreen` (live offline `BillingCalculator` day-proration preview), `ExitSettlementScreen` (live deposit refund calculator + 1-tap offline A4 PDF share via `FileProvider`), and `RentLedgerViewModel` (`BUILD SUCCESSFUL in 4s`).
-- [ ] **3.5 — Complaints Board, Notices & Staff RBAC Settings (`1:1311`, `1:1433`):** Ticket status progression, broadcast notices, Warden RBAC permissions, and Offline Sync Queue inspector.
+## 7. Active Phase Checklist (`Phase 4` — StayLynf Resident `:app-tenant` from Figma)
+- [ ] **4.1 — Resident Join PG & Navigation Shell (`1:1744`):** Add Compose Navigation & Lifecycle deps to `:app-tenant`, implement privacy-first `ResidentJoinPgScreen` (6-digit Invite Code input + privacy reassurance card + offline join demo/state), and 4-tab `TenantNavHost` (`Home`, `Bills`, `Issues`, `My PG`).
+- [ ] **4.2 — Resident Home, Bills & Pay via UPI (`1:1797`, `1:1888`, `1:1977`):** Implement `ResidentHomeScreen` (current stay summary, due status, pinned notices), `ResidentBillsScreen` (transparent sub-meter electricity breakdown + 1-tap offline A4 PDF receipt share via `StayLynfPdfGenerator`), and `PayRentUpiSheet` (real `upi://pay?...` deep link intent + UTR/proof submission).
+- [ ] **4.3 — Maintenance Issues & My PG / Move-Out Estimator (`1:1530`, `1:1618`):** Implement `ResidentIssuesScreen` (raise maintenance ticket + live 3-step Open → In Progress → Resolved timeline) and `ResidentMyPgScreen` (1-tap Wi-Fi password copy, House Rules, Owner/Warden call buttons, and live Move-Out Deposit Refund Estimator powered by `BillingCalculator`).
 
-*(Phase 2 completed: 2.1 `:core:model`, 2.2 `:core:database` Room + Outbox, 2.3 `:core:network` + `:core:sync` WorkManager, 2.4 `:core:pdf` offline receipts + `OwnerApplication`/`TenantApplication` + `FileProvider`.)*
+*(Phase 3 completed: 3.1 Login & Property Setup `1:3`/`1:58`, 3.2 Owner & Warden Dashboards `1:133`/`1:283`, 3.3 Rooms/Beds & Tenant Invite `1:430`/`1:567`/`1:679`/`1:770`, 3.4 Rent Ledger/Split Payments/Electricity/Exit `1:817`/`1:965`/`1:1058`/`1:1133`/`1:1225`, 3.5 Issues & Notices + Staff RBAC & Sync Settings `1:1311`/`1:1433`.)*
 
 ---
 
@@ -130,3 +128,4 @@
 - **2026-12-27 (Iteration 16):** Completed Step 3.2 on `feat/PG-13-owner-warden-dashboards`: inspected Figma frames `1:133` & `1:283`, implemented role-aware `OwnerDashboardScreen` & `OwnerDashboardViewModel` wired into `OwnerNavHost` Home tab (`BUILD SUCCESSFUL in 3s`, zero warnings).
 - **2026-12-27 (Iteration 17):** Completed Step 3.3 on `feat/PG-14-rooms-beds-tenant-onboarding`: inspected Figma frames `1:430`, `1:567`, `1:679`, `1:770`, implemented `RoomsScreen`, `RoomDetailScreen`, `AddTenantScreen` + Invite Code WhatsApp/Copy sheet, and `RoomsViewModel` wired into `OwnerNavHost` (`BUILD SUCCESSFUL in 2s`).
 - **2026-12-27 (Iteration 18):** Completed Step 3.4 on `feat/PG-15-rent-ledger-electricity-exit`: inspected Figma frames `1:817`, `1:965`, `1:1058`, `1:1133`, `1:1225`, implemented `RentLedgerScreen`, `InvoiceDetailScreen` + offline `RecordPaymentSheet`, `ElectricityBillingScreen`, `ExitSettlementScreen`, and `PdfShareHelper` (`BUILD SUCCESSFUL in 4s`, zero warnings).
+- **2026-12-28 (Iteration 19):** Completed Step 3.5 (**Phase 3 — StayLynf Manager `:app-owner` 100% Complete!**) on `feat/PG-16-issues-notices-staff-settings`: inspected Figma frames `1:1311` & `1:1433`, implemented `IssuesAndNoticesScreen` (Open/In Progress/Resolved complaint workflow + Broadcast Notices composer) and `StaffSettingsScreen` (Warden RBAC permission toggles, Property & Rules summary, live Offline Sync Queue inspector wired to `SyncOutboxDao` + WorkManager), and wired both into `OwnerNavHost` (`BUILD SUCCESSFUL in 1s`, zero warnings). Ready for Phase 4 (`:app-tenant`).
