@@ -34,9 +34,16 @@ import androidx.navigation.navArgument
 import com.nuvi.staylynf.core.database.StayLynfDatabase
 import com.nuvi.staylynf.core.designsystem.component.BottomNavDestination
 import com.nuvi.staylynf.core.designsystem.component.StayLynfBottomBar
+import com.nuvi.staylynf.core.pdf.StayLynfPdfGenerator
+import com.nuvi.staylynf.core.sync.SyncCoordinator
 import com.nuvi.staylynf.owner.ui.auth.ManagerLoginScreen
 import com.nuvi.staylynf.owner.ui.dashboard.OwnerDashboardRoute
 import com.nuvi.staylynf.owner.ui.dashboard.OwnerDashboardViewModel
+import com.nuvi.staylynf.owner.ui.ledger.ElectricityBillingScreen
+import com.nuvi.staylynf.owner.ui.ledger.ExitSettlementScreen
+import com.nuvi.staylynf.owner.ui.ledger.InvoiceDetailScreen
+import com.nuvi.staylynf.owner.ui.ledger.RentLedgerRoute
+import com.nuvi.staylynf.owner.ui.ledger.RentLedgerViewModel
 import com.nuvi.staylynf.owner.ui.onboarding.PropertySetupRoute
 import com.nuvi.staylynf.owner.ui.onboarding.PropertySetupViewModel
 import com.nuvi.staylynf.owner.ui.rooms.AddTenantScreen
@@ -51,6 +58,9 @@ object OwnerRoutes {
     const val MAIN_SHELL = "main_shell"
     const val ROOM_DETAIL = "room_detail/{roomId}"
     const val ADD_TENANT = "add_tenant/{roomId}/{bedId}"
+    const val INVOICE_DETAIL = "invoice_detail/{invoiceId}"
+    const val ELECTRICITY_BILLING = "electricity_billing"
+    const val EXIT_SETTLEMENT = "exit_settlement/{tenantName}/{roomAndBed}"
 
     const val TAB_HOME = "tab_home"
     const val TAB_ROOMS = "tab_rooms"
@@ -59,17 +69,24 @@ object OwnerRoutes {
 
     fun roomDetail(roomId: String) = "room_detail/$roomId"
     fun addTenant(roomId: String, bedId: String) = "add_tenant/$roomId/$bedId"
+    fun invoiceDetail(invoiceId: String) = "invoice_detail/$invoiceId"
+    fun exitSettlement(tenantName: String, roomAndBed: String) =
+        "exit_settlement/$tenantName/$roomAndBed"
 }
 
 @Composable
 fun OwnerNavHost(
     database: StayLynfDatabase,
+    syncCoordinator: SyncCoordinator,
+    pdfGenerator: StayLynfPdfGenerator,
     modifier: Modifier = Modifier,
 ) {
     val navController = rememberNavController()
-    // Shared RoomsViewModel across Rooms tab, RoomDetail, and AddTenant for instant state sync
     val roomsViewModel: RoomsViewModel = viewModel(
         factory = RoomsViewModel.Factory(database),
+    )
+    val ledgerViewModel: RentLedgerViewModel = viewModel(
+        factory = RentLedgerViewModel.Factory(database, syncCoordinator),
     )
 
     NavHost(
@@ -103,11 +120,19 @@ fun OwnerNavHost(
             OwnerMainShell(
                 database = database,
                 roomsViewModel = roomsViewModel,
+                ledgerViewModel = ledgerViewModel,
+                pdfGenerator = pdfGenerator,
                 onOpenRoomDetail = { roomId ->
                     navController.navigate(OwnerRoutes.roomDetail(roomId))
                 },
                 onOpenAddTenant = { roomId, bedId ->
                     navController.navigate(OwnerRoutes.addTenant(roomId, bedId))
+                },
+                onOpenInvoiceDetail = { invoiceId ->
+                    navController.navigate(OwnerRoutes.invoiceDetail(invoiceId))
+                },
+                onOpenMeterSplit = {
+                    navController.navigate(OwnerRoutes.ELECTRICITY_BILLING)
                 },
             )
         }
@@ -123,11 +148,17 @@ fun OwnerNavHost(
                 RoomDetailScreen(
                     room = room,
                     onBack = { navController.popBackStack() },
-                    onLogMeterReading = { /* Wired in Step 3.4 */ },
+                    onLogMeterReading = { navController.navigate(OwnerRoutes.ELECTRICITY_BILLING) },
                     onAssignNewTenant = { bedId ->
                         navController.navigate(OwnerRoutes.addTenant(room.id, bedId))
                     },
-                    onSettleExit = { /* Wired in Step 3.4 */ },
+                    onSettleExit = { bedId ->
+                        val bed = room.beds.firstOrNull { it.id == bedId }
+                        val tenantName = bed?.tenantName ?: "Tenant"
+                        navController.navigate(
+                            OwnerRoutes.exitSettlement(tenantName, "${room.roomNumber} - ${bed?.label ?: "Bed"}"),
+                        )
+                    },
                 )
             }
         }
@@ -164,6 +195,52 @@ fun OwnerNavHost(
                 onDoneAfterInvite = { navController.popBackStack() },
             )
         }
+
+        composable(
+            route = OwnerRoutes.INVOICE_DETAIL,
+            arguments = listOf(navArgument("invoiceId") { type = NavType.StringType }),
+        ) { backStackEntry ->
+            val invoiceId = backStackEntry.arguments?.getString("invoiceId").orEmpty()
+            val ledgerState by ledgerViewModel.uiState.collectAsStateWithLifecycle()
+            val invoice = ledgerState.invoices.firstOrNull { it.id == invoiceId }
+            if (invoice != null) {
+                InvoiceDetailScreen(
+                    invoice = invoice,
+                    pdfGenerator = pdfGenerator,
+                    onBack = { navController.popBackStack() },
+                    onRecordPayment = { amount, mode, note ->
+                        ledgerViewModel.recordPayment(invoice.id, amount, mode, note)
+                    },
+                    onVerifyUpiPayment = { paymentId, approve ->
+                        ledgerViewModel.verifyTenantUpiPayment(invoice.id, paymentId, approve)
+                    },
+                )
+            }
+        }
+
+        composable(OwnerRoutes.ELECTRICITY_BILLING) {
+            ElectricityBillingScreen(
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(
+            route = OwnerRoutes.EXIT_SETTLEMENT,
+            arguments = listOf(
+                navArgument("tenantName") { type = NavType.StringType },
+                navArgument("roomAndBed") { type = NavType.StringType },
+            ),
+        ) { backStackEntry ->
+            val tenantName = backStackEntry.arguments?.getString("tenantName") ?: "Vikram Joshi"
+            val roomAndBed = backStackEntry.arguments?.getString("roomAndBed") ?: "Room 101 - Bed B"
+            ExitSettlementScreen(
+                tenantName = tenantName,
+                roomAndBed = roomAndBed,
+                pdfGenerator = pdfGenerator,
+                onBack = { navController.popBackStack() },
+                onFinalized = { navController.popBackStack() },
+            )
+        }
     }
 }
 
@@ -171,8 +248,12 @@ fun OwnerNavHost(
 private fun OwnerMainShell(
     database: StayLynfDatabase,
     roomsViewModel: RoomsViewModel,
+    ledgerViewModel: RentLedgerViewModel,
+    pdfGenerator: StayLynfPdfGenerator,
     onOpenRoomDetail: (roomId: String) -> Unit,
     onOpenAddTenant: (roomId: String, bedId: String) -> Unit,
+    onOpenInvoiceDetail: (invoiceId: String) -> Unit,
+    onOpenMeterSplit: () -> Unit,
 ) {
     val destinations = remember {
         persistentListOf(
@@ -238,6 +319,15 @@ private fun OwnerMainShell(
                     modifier = bottomPadModifier,
                 )
             }
+            OwnerRoutes.TAB_RENT -> {
+                RentLedgerRoute(
+                    viewModel = ledgerViewModel,
+                    pdfGenerator = pdfGenerator,
+                    onOpenMeterSplit = onOpenMeterSplit,
+                    onOpenInvoiceDetail = onOpenInvoiceDetail,
+                    modifier = bottomPadModifier,
+                )
+            }
             else -> {
                 Column(
                     modifier = Modifier
@@ -247,11 +337,11 @@ private fun OwnerMainShell(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        text = "Tab: $currentTab",
+                        text = "Issues & Notices",
                         style = MaterialTheme.typography.headlineMedium,
                     )
                     Text(
-                        text = "Rent Ledger & Issues coming in Steps 3.4 – 3.5",
+                        text = "Coming next in Step 3.5",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
