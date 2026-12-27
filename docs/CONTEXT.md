@@ -83,11 +83,11 @@
 ---
 
 ## 6. Current Status & Roadmap
-- **Active Phase:** `Phase 3.6 — Make StayLynf Manager (:app-owner) 100% Production-Real (Before Phase 4)`
+- **Active Phase:** `Phase 4 — StayLynf Resident (:app-tenant) UI & Live Cloud Integration`
 - **Live Cloud Infrastructure:**
   - **Firebase Project:** `staylynf` (`app-owner/google-services.json` installed & gitignored; Google Sign-In + Phone Auth enabled)
-  - **Cloudflare Worker API:** `https://staylynf-api.staylynf-api.workers.dev` (APAC D1 database `staylynf-db`, 14 tables migrated, ₹0/mo free tier)
-- **Next Immediate Step:** Step 3.6C — Remove ALL hardcoded/sample data in `:app-owner` (wire remaining Room DAOs & Repository layer + clean Empty States for a fresh PG).
+  - **Cloudflare Worker API:** `https://staylynf-api.staylynf-api.workers.dev` (APAC D1 database `staylynf-db`, 14 tables migrated, ₹0/mo free tier, live verified)
+- **Next Immediate Step:** Step 4.1 (`PG-20`) — Build StayLynf Resident (`:app-tenant`) Join PG (`1:1744` — 6-digit invite code wired to live `/api/v1/tenancies/join`) & 4-tab `TenantNavHost`.
 
 | Phase | Milestone | Status |
 | :--- | :--- | :--- |
@@ -97,17 +97,18 @@
 | **Phase 1** | Cloudflare Workers + D1 (decoupled schema) + R2 + Firebase Auth/FCM Backend (`backend/`) | **Done** *(Deployed live!)* |
 | **Phase 2** | Shared Core Modules (`model`, `database`, `network`, `sync`, `auth`, `pdf`) + App Containers | **Done** |
 | **Phase 3** | *StayLynf Manager* (`:app-owner`) full Figma UI implementation (all 15 frames) | **Done** |
-| **Phase 3.6** | *StayLynf Manager* (`:app-owner`) Production Integration (Live Firebase Auth, Zero Fake Data, Full Cloud Sync) | **In Progress** |
-| **Phase 4** | *StayLynf Resident* (`:app-tenant`) full feature implementation (from Figma — all 6 frames) | Pending |
+| **Phase 3.6** | *StayLynf Manager* (`:app-owner`) Production Integration (Live Firebase Auth, Zero Fake Data, Full Cloud Sync) | **Done** |
+| **Phase 4** | *StayLynf Resident* (`:app-tenant`) full feature implementation (from Figma — all 6 frames, live API wired) | **Next (Ready)** |
 | **Phase 5** | Baseline Profiles, R8 audit, Dockerized `Jenkinsfile`, Play Store 12-tester closed test & Launch | Pending |
 
 ---
 
-## 7. Active Phase Checklist (`Phase 3.6` — Production-Real `:app-owner` Integration)
-- [x] **3.6A — Live Free Cloud Deployment (`PG-17`):** Registered Firebase project `staylynf` (`google-services.json` gitignored), created Cloudflare D1 `staylynf-db` in APAC (`44bfa7c7-d7ce-4ff7-875b-35db02949cb9`), applied 14-table SQL migration remotely, made R2 optional (`503` guard until enabled), deployed `https://staylynf-api.staylynf-api.workers.dev`, and pointed `:app-owner` & `:app-tenant` to the live API URL.
-- [x] **3.6B — Real Firebase Auth & Session Persistence (`PG-18`):** Added Firebase Auth BOM + AndroidX Credential Manager Google Sign-In + conditional `google-services` plugin (CI-safe when `google-services.json` is gitignored); built `StayLynfAuthManager` (`AuthTokenProvider`), `ManagerAuthViewModel` (60s resend timer, real Firebase error mapping, live `/api/v1/auth/me` + `/api/v1/properties` bootstrap), inline 6-digit OTP verification UI in `ManagerLoginScreen`, persistent login across restarts, and real Sign Out (`BUILD SUCCESSFUL in 5s`).
-- [ ] **3.6C — Zero Hardcoded Data (`PG-19`):** Remove all fallback/sample lists from Dashboard, Rooms, Rent Ledger, Issues & Notices, and Staff; add remaining Room DAOs & Repository layer + clean Empty States for a fresh PG.
-- [ ] **3.6D — Full Bidirectional Room ↔ Cloudflare D1 Sync (`PG-20`):** Pull live PG/Floors/Rooms/Beds/Tenants/Invoices/Issues/Notices/Staff into Room on login & pull-to-refresh, and push every write via `SyncOutbox` → WorkManager → live Cloudflare Worker.
+## 7. Active Phase Checklist (`Phase 4` — StayLynf Resident `:app-tenant`)
+- [ ] **4.1 — Resident Join PG & 4-Tab Nav Shell (`1:1744`):** Add Compose Navigation & Lifecycle + conditional `google-services` plugin to `:app-tenant`, build privacy-first `ResidentJoinPgScreen` (Firebase Auth + 6-digit Invite Code wired to live `POST /api/v1/tenancies/join`), and 4-tab `TenantNavHost` (`Home`, `Bills`, `Issues`, `My PG`).
+- [ ] **4.2 — Resident Home, Bills & Pay via UPI (`1:1797`, `1:1888`, `1:1977`):** Build `ResidentHomeScreen`, `ResidentBillsScreen` (transparent sub-meter math + offline A4 PDF receipt share), and `PayRentUpiSheet` (real `upi://pay` deep link intent + UTR proof submission).
+- [ ] **4.3 — Maintenance Issues & My PG / Move-Out Estimator (`1:1530`, `1:1618`):** Build `ResidentIssuesScreen` (raise complaint + 3-step timeline) and `ResidentMyPgScreen` (Wi-Fi copy, House Rules, Owner/Warden call, live Move-Out Deposit Refund Estimator).
+
+*(Phase 3.6 completed: 3.6A Live Cloudflare Worker + APAC D1 `PG-17`, 3.6B Real Firebase Phone OTP + Credential Manager Google Sign-In + Session Persistence `PG-18`, 3.6C+D Zero Hardcoded Data + Full Room SSOT + Bidirectional `OwnerSyncRepository` `PG-19`.)*
 
 *(Phase 3 completed: 3.1 Login & Property Setup `1:3`/`1:58`, 3.2 Owner & Warden Dashboards `1:133`/`1:283`, 3.3 Rooms/Beds & Tenant Invite `1:430`/`1:567`/`1:679`/`1:770`, 3.4 Rent Ledger/Split Payments/Electricity/Exit `1:817`/`1:965`/`1:1058`/`1:1133`/`1:1225`, 3.5 Issues & Notices + Staff RBAC & Sync Settings `1:1311`/`1:1433`.)*
 
@@ -136,3 +137,4 @@
 - **2026-12-28 (Iteration 19):** Completed Step 3.5 (**Phase 3 — StayLynf Manager `:app-owner` 100% Complete!**) on `feat/PG-16-issues-notices-staff-settings`: inspected Figma frames `1:1311` & `1:1433`, implemented `IssuesAndNoticesScreen` (Open/In Progress/Resolved complaint workflow + Broadcast Notices composer) and `StaffSettingsScreen` (Warden RBAC permission toggles, Property & Rules summary, live Offline Sync Queue inspector wired to `SyncOutboxDao` + WorkManager), and wired both into `OwnerNavHost` (`BUILD SUCCESSFUL in 1s`, zero warnings). Ready for Phase 4 (`:app-tenant`).
 - **2026-12-28 (Iteration 20):** Completed Step 3.6A (`feat/PG-17-cloudflare-live-deploy`): pivoted to making `:app-owner` 100% production-real before Phase 4. Connected Firebase project `staylynf`, created APAC Cloudflare D1 database `staylynf-db`, ran 14-table SQL migration remotely, made R2 optional for ₹0/no-card deploy, deployed `https://staylynf-api.staylynf-api.workers.dev` live (21ms startup), and updated Android app API base URLs.
 - **2026-12-28 (Iteration 21):** Completed Step 3.6B (`feat/PG-18-firebase-auth-and-session`): verified live Cloudflare Worker TLS (`200 OK` on `/health`, `401` on `/auth/me`), built `StayLynfAuthManager` (Firebase Phone OTP + AndroidX Credential Manager Google Sign-In + live RS256 Bearer JWT), `ManagerAuthViewModel` (60s resend timer + `/api/v1/auth/me` + `/api/v1/properties` bootstrap), inline 6-digit OTP UI in `ManagerLoginScreen`, persistent login across app restarts, and real Sign Out (`BUILD SUCCESSFUL in 5s`).
+- **2026-12-28 (Iteration 22):** Completed Steps 3.6C & 3.6D (**Phase 3.6 — Production-Real `:app-owner` 100% Complete!**) on `feat/PG-19-room-ssot-and-cloud-sync`: built `OwnerSyncRepository` for bidirectional Room ↔ Cloudflare D1 sync (pull properties/floors/rooms/beds/invoices + push/outbox every mutation), removed ALL hardcoded/sample data from Dashboard, Rooms, Rent Ledger, Issues & Notices, and Staff Settings, added clean empty states across every screen, and verified full build (`BUILD SUCCESSFUL in 8s`, zero warnings). Ready for Phase 4 (`:app-tenant`).

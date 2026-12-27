@@ -238,22 +238,52 @@ fun RoomsScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // 2-Column Visual Room Grid
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 88.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                items(
-                    items = uiState.filteredRooms,
-                    key = { it.id },
-                ) { room ->
-                    RoomGridCard(
-                        room = room,
-                        onClick = { onRoomClick(room.id) },
-                    )
+            // 2-Column Visual Room Grid (or Empty State for a new PG)
+            if (uiState.filteredRooms.isEmpty()) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, StayLynfTheme.semanticColors.cardBorder),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = if (uiState.allRooms.isEmpty()) "No rooms added yet" else "No rooms match this filter",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            text = if (uiState.allRooms.isEmpty()) {
+                                "Tap '+ Add Room' above to create your first room and beds."
+                            } else {
+                                "Try switching floor or bed status filters above."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 88.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(
+                        items = uiState.filteredRooms,
+                        key = { it.id },
+                    ) { room ->
+                        RoomGridCard(
+                            room = room,
+                            onClick = { onRoomClick(room.id) },
+                        )
+                    }
                 }
             }
         }

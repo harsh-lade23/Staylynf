@@ -40,6 +40,7 @@ import com.nuvi.staylynf.core.designsystem.component.StayLynfBottomBar
 import com.nuvi.staylynf.core.network.StayLynfApiService
 import com.nuvi.staylynf.core.pdf.StayLynfPdfGenerator
 import com.nuvi.staylynf.core.sync.SyncCoordinator
+import com.nuvi.staylynf.owner.data.OwnerSyncRepository
 import com.nuvi.staylynf.owner.ui.auth.AuthDestination
 import com.nuvi.staylynf.owner.ui.auth.ManagerAuthViewModel
 import com.nuvi.staylynf.owner.ui.auth.ManagerLoginRoute
@@ -91,16 +92,17 @@ fun OwnerNavHost(
     apiService: StayLynfApiService,
     database: StayLynfDatabase,
     syncCoordinator: SyncCoordinator,
+    syncRepository: OwnerSyncRepository,
     pdfGenerator: StayLynfPdfGenerator,
     modifier: Modifier = Modifier,
 ) {
     val navController = rememberNavController()
     val coroutineScope = rememberCoroutineScope()
     val roomsViewModel: RoomsViewModel = viewModel(
-        factory = RoomsViewModel.Factory(database),
+        factory = RoomsViewModel.Factory(database, syncRepository),
     )
     val ledgerViewModel: RentLedgerViewModel = viewModel(
-        factory = RentLedgerViewModel.Factory(database, syncCoordinator),
+        factory = RentLedgerViewModel.Factory(database, syncRepository),
     )
 
     // Session persistence: if Firebase already has a signed-in manager, route straight past Login
@@ -144,7 +146,7 @@ fun OwnerNavHost(
 
         composable(OwnerRoutes.PROPERTY_SETUP) {
             val vm: PropertySetupViewModel = viewModel(
-                factory = PropertySetupViewModel.Factory(database),
+                factory = PropertySetupViewModel.Factory(syncRepository),
             )
             PropertySetupRoute(
                 viewModel = vm,
@@ -160,6 +162,7 @@ fun OwnerNavHost(
         composable(OwnerRoutes.MAIN_SHELL) {
             OwnerMainShell(
                 database = database,
+                syncRepository = syncRepository,
                 roomsViewModel = roomsViewModel,
                 ledgerViewModel = ledgerViewModel,
                 pdfGenerator = pdfGenerator,
@@ -183,8 +186,10 @@ fun OwnerNavHost(
 
         composable(OwnerRoutes.STAFF_SETTINGS) {
             StaffSettingsScreen(
+                authManager = authManager,
                 database = database,
                 syncCoordinator = syncCoordinator,
+                syncRepository = syncRepository,
                 onBack = { navController.popBackStack() },
                 onLogout = {
                     coroutineScope.launch {
@@ -307,6 +312,7 @@ fun OwnerNavHost(
 @Composable
 private fun OwnerMainShell(
     database: StayLynfDatabase,
+    syncRepository: OwnerSyncRepository,
     roomsViewModel: RoomsViewModel,
     ledgerViewModel: RentLedgerViewModel,
     pdfGenerator: StayLynfPdfGenerator,
@@ -361,7 +367,7 @@ private fun OwnerMainShell(
         when (currentTab) {
             OwnerRoutes.TAB_HOME -> {
                 val dashboardVm: OwnerDashboardViewModel = viewModel(
-                    factory = OwnerDashboardViewModel.Factory(database),
+                    factory = OwnerDashboardViewModel.Factory(database, syncRepository),
                 )
                 OwnerDashboardRoute(
                     viewModel = dashboardVm,
@@ -390,7 +396,11 @@ private fun OwnerMainShell(
                 )
             }
             else -> {
-                IssuesAndNoticesScreen(modifier = bottomPadModifier)
+                IssuesAndNoticesScreen(
+                    database = database,
+                    syncRepository = syncRepository,
+                    modifier = bottomPadModifier,
+                )
             }
         }
     }

@@ -276,13 +276,33 @@ fun OwnerDashboardScreen(
                 shadowElevation = 1.dp,
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    uiState.recentActivity.forEachIndexed { index, item ->
-                        ActivityRow(item = item)
-                        if (index < uiState.recentActivity.lastIndex) {
-                            HorizontalDivider(
-                                thickness = 1.dp,
-                                color = StayLynfTheme.semanticColors.cardBorder,
+                    if (uiState.recentActivity.isEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 20.dp),
+                        ) {
+                            Text(
+                                text = "No activity yet",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Add your first room and onboard a tenant — rent payments, electricity splits, and complaints will show up here.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else {
+                        uiState.recentActivity.forEachIndexed { index, item ->
+                            ActivityRow(item = item)
+                            if (index < uiState.recentActivity.lastIndex) {
+                                HorizontalDivider(
+                                    thickness = 1.dp,
+                                    color = StayLynfTheme.semanticColors.cardBorder,
+                                )
+                            }
                         }
                     }
                 }

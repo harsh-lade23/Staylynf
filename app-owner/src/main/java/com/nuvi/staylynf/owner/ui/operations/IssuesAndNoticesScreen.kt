@@ -43,12 +43,15 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvi.staylynf.core.database.StayLynfDatabase
 import com.nuvi.staylynf.core.designsystem.component.StatusDot
 import com.nuvi.staylynf.core.designsystem.component.StatusPill
 import com.nuvi.staylynf.core.designsystem.component.StatusTone
@@ -58,6 +61,12 @@ import com.nuvi.staylynf.core.designsystem.component.StayLynfPrimaryButton
 import com.nuvi.staylynf.core.designsystem.component.StayLynfTextField
 import com.nuvi.staylynf.core.designsystem.theme.StayLynfTheme
 import com.nuvi.staylynf.core.model.ComplaintStatus
+import com.nuvi.staylynf.owner.data.OwnerSyncRepository
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Immutable
 data class ComplaintUiItem(
@@ -84,72 +93,67 @@ data class NoticeUiItem(
  */
 @Composable
 fun IssuesAndNoticesScreen(
+    database: StayLynfDatabase,
+    syncRepository: OwnerSyncRepository,
     modifier: Modifier = Modifier,
 ) {
     val semantic = StayLynfTheme.semanticColors
+    val scope = rememberCoroutineScope()
     var selectedSegment by remember { mutableStateOf(0) } // 0 = Complaints, 1 = Notices
     var selectedStatusFilter by remember { mutableStateOf<ComplaintStatus?>(null) }
     var showNewNoticeDialog by remember { mutableStateOf(false) }
 
-    var complaints by remember {
-        mutableStateOf(
-            listOf(
-                ComplaintUiItem(
-                    id = "c-1",
-                    category = "Wi-Fi / Internet",
-                    title = "Router on Floor 2 keeps disconnecting",
-                    subtitle = "Room 203 • Rohan Sharma",
-                    timeAgo = "2h ago",
-                    status = ComplaintStatus.OPEN,
-                    hasPhoto = true,
-                ),
-                ComplaintUiItem(
-                    id = "c-2",
-                    category = "Plumbing",
-                    title = "Bathroom tap leaking continuously",
-                    subtitle = "Room 104 • Assigned to Suresh (Warden)",
-                    timeAgo = "5h ago",
-                    status = ComplaintStatus.IN_PROGRESS,
-                ),
-                ComplaintUiItem(
-                    id = "c-3",
-                    category = "Electrical",
-                    title = "Corridor tube light flickering",
-                    subtitle = "Floor 1 • Aarav Mehta",
-                    timeAgo = "Yesterday",
-                    status = ComplaintStatus.OPEN,
-                ),
-                ComplaintUiItem(
-                    id = "c-4",
-                    category = "Housekeeping",
-                    title = "Common dining area deep cleaning",
-                    subtitle = "Ground Floor • Assigned to Suresh (Warden)",
-                    timeAgo = "1d ago",
-                    status = ComplaintStatus.IN_PROGRESS,
-                ),
-            ),
-        )
+    val properties by database.propertyDao()
+        .observeProperties()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val activePropertyId = properties.firstOrNull()?.id
+
+    val complaintEntities by remember(activePropertyId) {
+        if (activePropertyId != null) {
+            database.billingDao().observeComplaints(activePropertyId)
+        } else {
+            flowOf(emptyList())
+        }
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    val noticeEntities by remember(activePropertyId) {
+        if (activePropertyId != null) {
+            database.billingDao().observeNotices(activePropertyId)
+        } else {
+            flowOf(emptyList())
+        }
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    val dateFormatter = remember { SimpleDateFormat("dd MMM, h:mm a", Locale.US) }
+
+    val complaints = remember(complaintEntities) {
+        complaintEntities.map { entity ->
+            ComplaintUiItem(
+                id = entity.id,
+                category = entity.category,
+                title = entity.title,
+                subtitle = listOfNotNull(
+                    entity.roomNumber.takeIf { it.isNotBlank() },
+                    entity.tenantName.takeIf { it.isNotBlank() },
+                ).joinToString(" • ").ifBlank { "Property Ticket" },
+                timeAgo = dateFormatter.format(Date(entity.createdAtEpochMs)),
+                status = runCatching { ComplaintStatus.valueOf(entity.status) }
+                    .getOrDefault(ComplaintStatus.OPEN),
+                hasPhoto = !entity.photoR2Key.isNullOrBlank(),
+            )
+        }
     }
 
-    var notices by remember {
-        mutableStateOf(
-            listOf(
-                NoticeUiItem(
-                    id = "n-1",
-                    title = "Water tank cleaning tomorrow",
-                    body = "Overhead water tank cleaning is scheduled from 10 AM to 12 PM. Please store water in advance.",
-                    audience = "All Floors",
-                    timeAgo = "3h ago",
-                ),
-                NoticeUiItem(
-                    id = "n-2",
-                    title = "Wi-Fi Password Updated",
-                    body = "Floor 2 fiber router password has been updated. Check the My PG tab in StayLynf Resident.",
-                    audience = "Floor 2",
-                    timeAgo = "2d ago",
-                ),
-            ),
-        )
+    val notices = remember(noticeEntities) {
+        noticeEntities.map { entity ->
+            NoticeUiItem(
+                id = entity.id,
+                title = entity.title,
+                body = entity.body,
+                audience = if (entity.floorId.isNullOrBlank()) "All Floors" else entity.floorId!!,
+                timeAgo = dateFormatter.format(Date(entity.createdAtEpochMs)),
+            )
+        }
     }
 
     val openCount = complaints.count { it.status == ComplaintStatus.OPEN }
@@ -250,30 +254,60 @@ fun IssuesAndNoticesScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    items(items = filteredComplaints, key = { it.id }) { item ->
-                        ComplaintCard(
-                            item = item,
-                            onAssignWarden = {
-                                complaints = complaints.map {
-                                    if (it.id == item.id) {
-                                        it.copy(
-                                            status = ComplaintStatus.IN_PROGRESS,
-                                            subtitle = "${it.subtitle.substringBefore("•").trim()} • Assigned to Suresh (Warden)",
-                                        )
-                                    } else it
-                                }
-                            },
-                            onMarkInProgress = {
-                                complaints = complaints.map {
-                                    if (it.id == item.id) it.copy(status = ComplaintStatus.IN_PROGRESS) else it
-                                }
-                            },
-                            onMarkResolved = {
-                                complaints = complaints.map {
-                                    if (it.id == item.id) it.copy(status = ComplaintStatus.RESOLVED) else it
-                                }
-                            },
-                        )
+                    if (filteredComplaints.isEmpty()) {
+                        item {
+                            StayLynfCard(modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = "No maintenance issues yet",
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "Complaints raised by your residents will appear here in real time.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    } else {
+                        items(items = filteredComplaints, key = { it.id }) { item ->
+                            ComplaintCard(
+                                item = item,
+                                onAssignWarden = {
+                                    activePropertyId?.let { propId ->
+                                        scope.launch {
+                                            syncRepository.updateComplaintStatus(
+                                                propertyId = propId,
+                                                complaintId = item.id,
+                                                newStatus = ComplaintStatus.IN_PROGRESS,
+                                            )
+                                        }
+                                    }
+                                },
+                                onMarkInProgress = {
+                                    activePropertyId?.let { propId ->
+                                        scope.launch {
+                                            syncRepository.updateComplaintStatus(
+                                                propertyId = propId,
+                                                complaintId = item.id,
+                                                newStatus = ComplaintStatus.IN_PROGRESS,
+                                            )
+                                        }
+                                    }
+                                },
+                                onMarkResolved = {
+                                    activePropertyId?.let { propId ->
+                                        scope.launch {
+                                            syncRepository.updateComplaintStatus(
+                                                propertyId = propId,
+                                                complaintId = item.id,
+                                                newStatus = ComplaintStatus.RESOLVED,
+                                            )
+                                        }
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
             } else {
@@ -282,32 +316,49 @@ fun IssuesAndNoticesScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    items(items = notices, key = { it.id }) { notice ->
-                        StayLynfCard(modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                StatusPill(
-                                    label = notice.audience,
-                                    tone = StatusTone.NEUTRAL,
-                                    icon = Icons.Outlined.Campaign,
-                                )
+                    if (notices.isEmpty()) {
+                        item {
+                            StayLynfCard(modifier = Modifier.fillMaxWidth()) {
                                 Text(
-                                    text = notice.timeAgo,
+                                    text = "No notices published yet",
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "Tap '+ Post Notice' below to broadcast Wi-Fi updates, maintenance schedules, or PG announcements.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text(notice.title, style = MaterialTheme.typography.titleMedium)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = notice.body,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        }
+                    } else {
+                        items(items = notices, key = { it.id }) { notice ->
+                            StayLynfCard(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    StatusPill(
+                                        label = notice.audience,
+                                        tone = StatusTone.NEUTRAL,
+                                        icon = Icons.Outlined.Campaign,
+                                    )
+                                    Text(
+                                        text = notice.timeAgo,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Text(notice.title, style = MaterialTheme.typography.titleMedium)
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = notice.body,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }
@@ -342,16 +393,14 @@ fun IssuesAndNoticesScreen(
                 StayLynfPrimaryButton(
                     text = "Post Notice",
                     onClick = {
-                        if (title.isNotBlank()) {
-                            notices = listOf(
-                                NoticeUiItem(
-                                    id = "n-${notices.size + 1}",
+                        if (title.isNotBlank() && activePropertyId != null) {
+                            scope.launch {
+                                syncRepository.createNotice(
+                                    propertyId = activePropertyId,
                                     title = title.trim(),
                                     body = body.trim().ifBlank { title.trim() },
-                                    audience = "All Floors",
-                                    timeAgo = "Just now",
-                                ),
-                            ) + notices
+                                )
+                            }
                             showNewNoticeDialog = false
                         }
                     },

@@ -44,6 +44,16 @@ interface PropertyDao {
     @Query("SELECT * FROM beds WHERE room_id IN (:roomIds) ORDER BY bed_label ASC")
     fun observeBedsForRooms(roomIds: List<String>): Flow<List<BedEntity>>
 
+    @Query(
+        """
+        SELECT beds.* FROM beds
+        INNER JOIN rooms ON beds.room_id = rooms.id
+        WHERE rooms.property_id = :propertyId
+        ORDER BY beds.bed_label ASC
+        """,
+    )
+    fun observeBedsForProperty(propertyId: String): Flow<List<BedEntity>>
+
     @Upsert
     suspend fun upsertBeds(items: List<BedEntity>)
 

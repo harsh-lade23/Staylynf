@@ -27,8 +27,39 @@ interface BillingDao {
     @Query("SELECT * FROM invoice_items WHERE invoice_id = :invoiceId")
     fun observeInvoiceItems(invoiceId: String): Flow<List<InvoiceItemEntity>>
 
+    @Query(
+        """
+        SELECT invoice_items.* FROM invoice_items
+        INNER JOIN invoices ON invoice_items.invoice_id = invoices.id
+        WHERE invoices.property_id = :propertyId
+        """,
+    )
+    fun observeInvoiceItemsForProperty(propertyId: String): Flow<List<InvoiceItemEntity>>
+
     @Query("SELECT * FROM payments WHERE invoice_id = :invoiceId ORDER BY paid_at_epoch_ms DESC")
     fun observePaymentsForInvoice(invoiceId: String): Flow<List<PaymentEntity>>
+
+    @Query("SELECT * FROM payments WHERE property_id = :propertyId ORDER BY paid_at_epoch_ms DESC")
+    fun observePaymentsForProperty(propertyId: String): Flow<List<PaymentEntity>>
+
+    @Query("UPDATE payments SET verification_status = :status WHERE id = :paymentId")
+    suspend fun updatePaymentVerificationStatus(paymentId: String, status: String)
+
+    @Query("UPDATE invoices SET paid_amount = :paidAmount, status = :status, sync_state = :syncState WHERE id = :invoiceId")
+    suspend fun updateInvoiceStatusAndPaid(
+        invoiceId: String,
+        paidAmount: Double,
+        status: String,
+        syncState: String,
+    )
+
+    @Query("UPDATE complaints SET status = :status, updated_at_epoch_ms = :updatedAt, sync_state = :syncState WHERE id = :complaintId")
+    suspend fun updateComplaintStatus(
+        complaintId: String,
+        status: String,
+        updatedAt: Long,
+        syncState: String,
+    )
 
     @Upsert
     suspend fun upsertInvoices(items: List<InvoiceEntity>)

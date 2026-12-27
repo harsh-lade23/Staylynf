@@ -285,16 +285,50 @@ fun RentLedgerScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
-            items(
-                items = uiState.filteredInvoices,
-                key = { it.id },
-            ) { inv ->
-                LedgerInvoiceCard(
-                    invoice = inv,
-                    onClick = { onInvoiceClick(inv.id) },
-                    onRemind = { onRemindClick(inv) },
-                    onSharePdf = { onSharePdfClick(inv) },
-                )
+            if (uiState.filteredInvoices.isEmpty()) {
+                item {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, semantic.cardBorder),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = if (uiState.invoices.isEmpty()) {
+                                    "No rent invoices for ${uiState.billingMonthLabel}"
+                                } else {
+                                    "No matching invoices"
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Text(
+                                text = if (uiState.invoices.isEmpty()) {
+                                    "Onboard a tenant from the Rooms tab and their monthly rent bill will appear here automatically."
+                                } else {
+                                    "Try clearing your search or switching status filters."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            } else {
+                items(
+                    items = uiState.filteredInvoices,
+                    key = { it.id },
+                ) { inv ->
+                    LedgerInvoiceCard(
+                        invoice = inv,
+                        onClick = { onInvoiceClick(inv.id) },
+                        onRemind = { onRemindClick(inv) },
+                        onSharePdf = { onSharePdfClick(inv) },
+                    )
+                }
             }
         }
     }
