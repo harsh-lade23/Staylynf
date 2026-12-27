@@ -3,6 +3,7 @@ import { cors } from "hono/cors";
 import { logger } from "hono/logger";
 import { authRoutes } from "./routes/auth";
 import { billingRoutes } from "./routes/billing";
+import { mediaRoutes } from "./routes/media";
 import { operationsRoutes } from "./routes/operations";
 import { propertyRoutes } from "./routes/properties";
 import { roomRoutes } from "./routes/rooms";
@@ -34,6 +35,7 @@ app.get("/api/v1/health", (c) => {
 
 // Protected API v1 routes
 app.route("/api/v1/auth", authRoutes);
+app.route("/api/v1/media", mediaRoutes);
 app.route("/api/v1/properties", propertyRoutes);
 app.route("/api/v1/properties", roomRoutes);
 app.route("/api/v1", tenancyRoutes);

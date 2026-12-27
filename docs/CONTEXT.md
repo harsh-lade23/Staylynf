@@ -83,29 +83,29 @@
 ---
 
 ## 6. Current Status & Roadmap
-- **Active Phase:** `Phase 1 — ₹0/mo Serverless Backend (Cloudflare Workers + D1 + R2)`
-- **Next Immediate Step:** Complete Phase 1 piece by piece (1.1 Bootstrap → 1.2 D1 Schema → 1.3 Auth/RBAC → 1.4 REST APIs + Deploy).
+- **Active Phase:** `Phase 2 — Android Shared Core Modules (Room SSOT, Outbox Sync, Retrofit, PDF)`
+- **Next Immediate Step:** Complete Phase 2 piece by piece (2.1 Domain Models → 2.2 Room Offline DB + Outbox → 2.3 Retrofit Network & WorkManager Sync → 2.4 On-Device PDF Receipts & Hilt DI).
 
 | Phase | Milestone | Status |
 | :--- | :--- | :--- |
 | **Phase 0A** | Project init + Docs (`CONTEXT.md`, `ARCHITECTURE.md`, `UI_DESIGN_SPEC.md`) | **Done** |
 | **Phase 0B** | UI Design in Google Stitch + Figma Dev link + Design System tokens saved | **Done** |
 | **Phase 0C** | Multi-module monorepo refactor (`:app-owner`, `:app-tenant`, `:core:*`), `:core:designsystem`, GitHub + Jira CI PR gate | **Done** |
-| **Phase 1** | Cloudflare Workers + D1 (decoupled schema) + R2 + Firebase Auth/FCM Backend (`backend/`) | **In Progress** |
-| **Phase 2** | Shared Core Modules (`model`, `database`, `network`, `sync`, `auth`, `pdf`) | Pending |
+| **Phase 1** | Cloudflare Workers + D1 (decoupled schema) + R2 + Firebase Auth/FCM Backend (`backend/`) | **Done** *(ready for Cloudflare deploy whenever keys are added)* |
+| **Phase 2** | Shared Core Modules (`model`, `database`, `network`, `sync`, `auth`, `pdf`) | **Next (In Progress)** |
 | **Phase 3** | *StayLynf Manager* (`:app-owner`) full feature implementation | Pending |
 | **Phase 4** | *StayLynf Resident* (`:app-tenant`) full feature implementation | Pending |
 | **Phase 5** | Baseline Profiles, R8 audit, Dockerized `Jenkinsfile`, Play Store 12-tester closed test & Launch | Pending |
 
 ---
 
-## 7. Active Phase Checklist (`Phase 1` — Piece by Piece)
-- [x] **1.1 — Backend Bootstrap (`backend/`):** Cloudflare Workers + Hono + TypeScript + `wrangler.toml` (D1/R2 bindings) + `GET /api/v1/health` + Vitest tests + added `Backend Typecheck & Test` job to `.github/workflows/pr-check.yml`.
-- [x] **1.2 — Decoupled D1 Schema & Migrations:** Implemented 14 normalized Drizzle SQLite tables (`users`, `properties`, `property_staff`, `floors`, `room_types`, `rooms`, `beds`, `tenancies`, `meter_readings`, `invoices`, `invoice_items`, `payments` with unique `client_mutation_id`, `complaints`, `notices`), generated SQL migration (`backend/drizzle/0000_*.sql`), verified DDL in SQLite with `PRAGMA foreign_keys = ON`, and added smart path filtering (`dorny/paths-filter`) to `.github/workflows/pr-check.yml`.
-- [x] **1.3 — Firebase JWT Auth & RBAC Middleware:** Implemented edge-native RS256 Firebase ID token verification via `jose` + Google JWKS (`backend/src/middleware/auth.ts`), multi-tenant property isolation + granular Warden RBAC guard (`backend/src/middleware/rbac.ts`), `GET /api/v1/auth/me`, and 5 Vitest security tests (`7/7` passing).
-- [x] **1.4A — Properties, Floors, Room Types, Rooms, Beds & Tenant Invite APIs:** Implemented Zod-validated + RBAC-guarded REST endpoints (`properties.ts`, `rooms.ts`, `tenancies.ts`) with starter Floor/RoomType seeding, auto-bed generation, rent-override resolution, KYC privacy masking for Wardens, and 6-digit Invite Code join flow.
-- [x] **1.4B — Billing Math Engine + Idempotent Split-Payment Ledger + Complaints & Notices APIs:** Implemented pure, rupee-conserving financial engine (`domain/billing.ts` + 5 unit tests), idempotent Cash/UPI split-payment ledger + UPI proof verification + sub-meter proration + automated exit settlement (`routes/billing.ts`), and complaints/notices/staff RBAC (`routes/operations.ts`). Verified `tsc --noEmit` & `12/12` Vitest tests.
-- [ ] **1.4C — R2 Presigned Media Upload + FCM Push Helper + Live Cloudflare Free Tier Deploy.**
+## 7. Active Phase Checklist (`Phase 2` — Android Shared Core Modules)
+- [ ] **2.1 — Domain Models & Financial Math (`:core:model`):** Immutable Kotlin data classes (`Property`, `Floor`, `RoomType`, `Room`, `Bed`, `Tenancy`, `Invoice`, `InvoiceItem`, `Payment`, `Complaint`, `Notice`) + offline-capable Kotlin billing calculators matching backend (`ElectricitySplitCalculator`, `ExitSettlementCalculator` + unit tests).
+- [ ] **2.2 — Offline-First Room Database & Outbox (`:core:database`):** Room entities, DAOs (`Flow`-based reactive queries), and `sync_outbox` table with `clientMutationId` idempotency keys.
+- [ ] **2.3 — Network Client & WorkManager Sync (`:core:network`, `:core:sync`):** Retrofit + OkHttp + Kotlinx Serialization API service, Auth/Idempotency interceptors, and `OutboxSyncWorker` draining pending mutations automatically when back online.
+- [ ] **2.4 — On-Device PDF Receipts & Hilt Wiring (`:core:pdf`, Hilt DI):** Offline `PdfDocument` generator for monthly rent receipts & exit settlement sheets + Hilt DI setup in `:app-owner` and `:app-tenant`.
+
+*(Phase 1 completed: 1.1 Bootstrap, 1.2 14-table D1 Schema, 1.3 Firebase JWKS Auth & RBAC, 1.4A/B/C full REST APIs + R2 Media + FCM v1 Push helper.)*
 
 ---
 
@@ -120,3 +120,4 @@
 - **2026-12-27 (Iteration 7):** Completed Step 1.3 on `feat/PG-4-auth-rbac-middleware`: added `jose` Web Crypto RS256 Firebase JWKS auth middleware (`auth.ts`), multi-tenant property RBAC & Warden permission guard (`rbac.ts`), `/api/v1/auth/me`, and RBAC security tests (`7/7` passing in 7ms).
 - **2026-12-27 (Iteration 8):** PR #4 merged (`cffc890`). Completed Step 1.4A on `feat/PG-5-property-room-tenant-apis`: built Properties, Dynamic Floors, Room Types, Rooms/Beds (auto-bed generation + rent override priority), and Tenant Onboarding + 6-digit Invite Code Join APIs (`properties.ts`, `rooms.ts`, `tenancies.ts`). Verified `tsc --noEmit` & `7/7` tests.
 - **2026-12-27 (Iteration 9):** Completed Step 1.4B on `feat/PG-6-billing-ledger-ops-apis`: built pure financial math engine (`domain/billing.ts` + 5 unit tests), idempotent split-payment & invoice/electricity/exit APIs (`routes/billing.ts`), and complaints/notices/staff RBAC APIs (`routes/operations.ts`). Verified `12/12` tests passing in 9ms.
+- **2026-12-27 (Iteration 10):** Completed Step 1.4C (Phase 1 finished!) on `feat/PG-7-media-r2-fcm-push`: added RBAC-protected private Cloudflare R2 media upload/streaming (`routes/media.ts` — Owner-only KYC guard), edge-native FCM HTTP v1 push sender (`services/fcm.ts`), and `POST /api/v1/auth/fcm-token`. Ready for Phase 2 (Android Core Modules).

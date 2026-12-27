@@ -1,2 +1,4 @@
 # Copy this file to backend/.dev.vars (gitignored) for local development
 FIREBASE_PROJECT_ID=your-firebase-project-id
+# Optional: minified Firebase Service Account JSON for FCM HTTP v1 push notifications
+# FIREBASE_SERVICE_ACCOUNT_JSON={"project_id":"...","client_email":"...","private_key":"..."}
