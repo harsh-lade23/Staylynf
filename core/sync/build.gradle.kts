@@ -23,4 +23,8 @@ dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:database"))
     implementation(project(":core:network"))
+
+    api(libs.androidx.work.runtime.ktx)
+    implementation(libs.kotlinx.coroutines.core)
+    testImplementation(libs.junit)
 }
