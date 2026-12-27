@@ -83,8 +83,8 @@
 ---
 
 ## 6. Current Status & Roadmap
-- **Active Phase:** `Phase 2 — Android Shared Core Modules (Room SSOT, Outbox Sync, Retrofit, PDF)`
-- **Next Immediate Step:** Complete Phase 2 piece by piece (2.1 Domain Models → 2.2 Room Offline DB + Outbox → 2.3 Retrofit Network & WorkManager Sync → 2.4 On-Device PDF Receipts & Hilt DI).
+- **Active Phase:** `Phase 3 — StayLynf Manager (:app-owner) UI & Offline-First Flows`
+- **Next Immediate Step:** Build StayLynf Manager piece by piece directly from Figma frames (`QPtsWEziporiYtx1JHOZaB`): 3.1 Navigation Shell & Auth/Property Onboarding (`1:3`, `1:58`) → 3.2 Owner & Warden Dashboards (`1:133`, `1:283`) → 3.3 Rooms, Beds & Tenant Invite Flow (`1:430`, `1:567`, `1:679`, `1:770`) → 3.4 Rent Ledger, Split Payments, Electricity & Exit Settlement (`1:817`, `1:965`, `1:1058`, `1:1133`, `1:1225`) → 3.5 Issues, Notices & Staff RBAC (`1:1311`, `1:1433`).
 
 | Phase | Milestone | Status |
 | :--- | :--- | :--- |
@@ -92,20 +92,21 @@
 | **Phase 0B** | UI Design in Google Stitch + Figma Dev link + Design System tokens saved | **Done** |
 | **Phase 0C** | Multi-module monorepo refactor (`:app-owner`, `:app-tenant`, `:core:*`), `:core:designsystem`, GitHub + Jira CI PR gate | **Done** |
 | **Phase 1** | Cloudflare Workers + D1 (decoupled schema) + R2 + Firebase Auth/FCM Backend (`backend/`) | **Done** *(ready for Cloudflare deploy whenever keys are added)* |
-| **Phase 2** | Shared Core Modules (`model`, `database`, `network`, `sync`, `auth`, `pdf`) | **Next (In Progress)** |
-| **Phase 3** | *StayLynf Manager* (`:app-owner`) full feature implementation | Pending |
+| **Phase 2** | Shared Core Modules (`model`, `database`, `network`, `sync`, `auth`, `pdf`) + App Containers | **Done** |
+| **Phase 3** | *StayLynf Manager* (`:app-owner`) full feature implementation (from Figma) | **Next (In Progress)** |
 | **Phase 4** | *StayLynf Resident* (`:app-tenant`) full feature implementation | Pending |
 | **Phase 5** | Baseline Profiles, R8 audit, Dockerized `Jenkinsfile`, Play Store 12-tester closed test & Launch | Pending |
 
 ---
 
-## 7. Active Phase Checklist (`Phase 2` — Android Shared Core Modules)
-- [x] **2.1 — Domain Models & Financial Math (`:core:model`):** Implemented immutable Kotlin domain models (`PropertyModels.kt`, `BillingModels.kt`, `StayLynfEnums.kt`), `resolveEffectiveRent` priority helper, and 1:1 offline `BillingCalculator` (`ElectricitySplit`, `ExitSettlement`, `InvoiceStatus`) + JUnit tests (`BUILD SUCCESSFUL in 5s`). Also wired `:core:model:test` into `.github/workflows/pr-check.yml`.
-- [x] **2.2 — Offline-First Room Database & Outbox (`:core:database`):** Implemented 13 Room entities (`PropertyEntities.kt`, `BillingEntities.kt`, `SyncOutboxEntity.kt`), 3 reactive `Flow` DAOs (`PropertyDao`, `BillingDao` with atomic `@Transaction recordOfflinePaymentTransaction`, `SyncOutboxDao` with `observePendingCount()`), `StayLynfDatabase` (exported schema `1.json`), and `EntityMappers`. Verified KSP + Room compilation (`BUILD SUCCESSFUL in 8s`).
-- [x] **2.3 — Network Client & WorkManager Sync (`:core:network`, `:core:sync`):** Implemented Retrofit + OkHttp + Kotlinx Serialization API client (`StayLynfApiService`, `AuthInterceptor`, `ApiDtos`, `NetworkFactory`) and WorkManager offline outbox sync engine (`OutboxSyncEngine` with 2xx/4xx/5xx/IOException classification, `OutboxSyncWorker`, `WorkManagerSyncCoordinator` with exponential backoff & `NetworkType.CONNECTED`). Verified `BUILD SUCCESSFUL in 4s`.
-- [ ] **2.4 — On-Device PDF Receipts & Hilt Wiring (`:core:pdf`, Hilt DI):** Offline `PdfDocument` generator for monthly rent receipts & exit settlement sheets + Hilt DI setup in `:app-owner` and `:app-tenant`.
+## 7. Active Phase Checklist (`Phase 3` — StayLynf Manager `:app-owner` from Figma)
+- [ ] **3.1 — Navigation Shell, Login & Property Setup (`1:3`, `1:58`):** Type-safe Navigation Compose 4-tab shell (Home, Rooms, Rent, Issues), Login & Role Welcome screen, and Set Up Your PG onboarding screen.
+- [ ] **3.2 — Owner & Warden Home Dashboards (`1:133`, `1:283`):** Hero collection KPI card, Pending UPI Approval strip, Quick Actions 2×2 grid, Recent Activity, Offline Sync pill, and role-switched Warden Dashboard (hides total ₹ revenue).
+- [ ] **3.3 — Rooms, Beds & Tenant Onboarding (`1:430`, `1:567`, `1:679`, `1:770`):** Floor filter chips, 2-column visual bed grid, Room Detail, Add Tenant + 6-digit Invite Code WhatsApp share sheet.
+- [ ] **3.4 — Rent Ledger, Split Payments, Electricity & Exit Settlement (`1:817`, `1:965`, `1:1058`, `1:1133`, `1:1225`):** Monthly ledger, offline Cash+UPI split payment modal, UPI screenshot approval, sub-meter live proration preview, automated Exit Settlement + 1-tap offline PDF share.
+- [ ] **3.5 — Complaints Board, Notices & Staff RBAC Settings (`1:1311`, `1:1433`):** Ticket status progression, broadcast notices, Warden RBAC permissions, and Offline Sync Queue inspector.
 
-*(Phase 1 completed: 1.1 Bootstrap, 1.2 14-table D1 Schema, 1.3 Firebase JWKS Auth & RBAC, 1.4A/B/C full REST APIs + R2 Media + FCM v1 Push helper.)*
+*(Phase 2 completed: 2.1 `:core:model`, 2.2 `:core:database` Room + Outbox, 2.3 `:core:network` + `:core:sync` WorkManager, 2.4 `:core:pdf` offline receipts + `OwnerApplication`/`TenantApplication` + `FileProvider`.)*
 
 ---
 
@@ -124,3 +125,4 @@
 - **2026-12-27 (Iteration 11):** Phase 1 merged cleanly to `main` (`3049335`). Completed Step 2.1 on `feat/PG-8-core-domain-models`: built pure JVM `:core:model` domain models, `resolveEffectiveRent`, and 1:1 offline `BillingCalculator` + JUnit tests (`BUILD SUCCESSFUL in 5s`). Added `:core:model:test` to CI.
 - **2026-12-27 (Iteration 12):** Completed Step 2.2 on `feat/PG-9-room-offline-database`: implemented Room SSOT database (`13` entities including `sync_outbox`), reactive `Flow` DAOs, atomic offline payment `@Transaction`, domain mappers, and exported Room schema `v1.json`. Added `android.disallowKotlinSourceSets=false` for AGP 9.5.3 + KSP compatibility (`BUILD SUCCESSFUL in 8s`).
 - **2026-12-27 (Iteration 13):** Completed Step 2.3 on `feat/PG-10-network-and-sync-engine`: built `:core:network` (Retrofit + OkHttp + Kotlinx Serialization + `AuthInterceptor` + idempotent replay endpoints) and `:core:sync` (`OutboxSyncEngine`, `OutboxSyncWorker`, `WorkManagerSyncCoordinator`). Verified `BUILD SUCCESSFUL in 4s`.
+- **2026-12-27 (Iteration 14):** Completed Step 2.4 (Phase 2 finished!) on `feat/PG-11-pdf-receipts-and-di`: built offline A4 `StayLynfPdfGenerator` (Rent Receipts & Exit Settlements), wired `OwnerApplication` & `TenantApplication` dependency containers + `FileProvider` for 1-tap WhatsApp PDF sharing. Verified full monorepo build (`BUILD SUCCESSFUL in 13s`). Ready for Phase 3 (Figma-matched StayLynf Manager UI).

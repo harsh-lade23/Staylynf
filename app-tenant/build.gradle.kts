@@ -41,6 +41,11 @@ dependencies {
     implementation(project(":core:common"))
     implementation(project(":core:model"))
     implementation(project(":core:designsystem"))
+    implementation(project(":core:auth"))
+    implementation(project(":core:database"))
+    implementation(project(":core:network"))
+    implementation(project(":core:sync"))
+    implementation(project(":core:pdf"))
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
