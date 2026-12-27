@@ -77,7 +77,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run unit tests across all modules
-        run: ./gradlew testDebugUnitTest --stacktrace
+        run: ./gradlew :core:model:test testDebugUnitTest --stacktrace
 
       - name: Assemble StayLynf Manager & Resident debug APKs
         run: ./gradlew :app-owner:assembleDebug :app-tenant:assembleDebug --stacktrace

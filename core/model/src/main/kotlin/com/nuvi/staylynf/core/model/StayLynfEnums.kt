@@ -15,6 +15,12 @@ enum class BedStatus {
     ON_NOTICE,
 }
 
+enum class TenancyStatus {
+    ACTIVE,
+    ON_NOTICE,
+    EXITED,
+}
+
 enum class InvoiceStatus {
     DUE,
     PARTIAL,
@@ -23,10 +29,27 @@ enum class InvoiceStatus {
     PAID,
 }
 
+enum class InvoiceItemType {
+    RENT,
+    ELECTRICITY,
+    FOOD,
+    LAUNDRY,
+    PARKING,
+    DAMAGE,
+    DEPOSIT_OFFSET,
+    CUSTOM,
+}
+
 enum class PaymentMode {
     CASH,
     UPI,
     BANK_TRANSFER,
+}
+
+enum class PaymentVerificationStatus {
+    APPROVED,
+    PENDING_APPROVAL,
+    REJECTED,
 }
 
 enum class SyncState {
