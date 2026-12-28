@@ -89,3 +89,12 @@ The following files are strictly ignored by `.gitignore` and must be provided lo
   4. Enable **Require status checks to pass** → add both required checks:
      - `Jira Ticket Key Check`
      - `Build & Unit Test (Dual-App)`
+
+## 6. Jenkins CI/CD Pipeline & R8 Release Builds
+- **Dockerized Build Agent:** [`ci/Dockerfile.android`](../ci/Dockerfile.android) packages JDK 21, Android SDK (`platforms;android-36`, `build-tools;36.0.0`), and Node.js 22.
+- **Pipeline Definition:** [`Jenkinsfile`](../Jenkinsfile) enforces the Jira key gate (`PG-N`), runs Cloudflare Worker `tsc` + `vitest`, runs Android JUnit tests, builds R8-minified release APKs in parallel, and on `main` signs `.aab` bundles via Jenkins credentials (`staylynf-release-keystore`, `staylynf-keystore-password`, `staylynf-key-alias`, `staylynf-key-password`) and archives `mapping.txt`.
+- **Local R8 Release Verification:**
+  ```bash
+  ./gradlew :app-owner:assembleRelease :app-tenant:assembleRelease
+  ```
+- **Play Store Launch Guide:** See [`docs/PLAY_STORE_RELEASE_CHECKLIST.md`](./PLAY_STORE_RELEASE_CHECKLIST.md).

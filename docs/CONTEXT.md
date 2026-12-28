@@ -79,15 +79,17 @@
 - [`docs/ARCHITECTURE.md`](./ARCHITECTURE.md) — Module graph, naming conventions, decoupled DB schema, offline sync spec, performance rules, CI/CD spec
 - [`docs/UI_DESIGN_SPEC.md`](./UI_DESIGN_SPEC.md) — Complete Stitch screen inventory & UX flows for both apps
 - [`docs/designs/stitch_export/staylynf_design_system.md`](./designs/stitch_export/staylynf_design_system.md) — Canonical design system tokens
+- [`docs/E2E_BUG_REPORT.md`](./E2E_BUG_REPORT.md) — Live MobileCraft E2E audit & bug fixes (`PG-25`–`PG-27`)
+- [`docs/PLAY_STORE_RELEASE_CHECKLIST.md`](./PLAY_STORE_RELEASE_CHECKLIST.md) — Keystore, Firebase release SHA, `.aab` signing, Data Safety, and 12-tester × 14-day Play Store launch guide
 
 ---
 
 ## 6. Current Status & Roadmap
-- **Active Phase:** `Phase 5 — Polish, Jenkins CV Proof & Play Store Closed Test Launch`
+- **Active Phase:** `Phase 5 Complete — Ready for Play Store Closed Testing`
 - **Live Cloud Infrastructure:**
-  - **Firebase Project:** `staylynf` (`app-owner/google-services.json` installed & gitignored; drop `app-tenant/google-services.json` to activate Resident Google Sign-In)
-  - **Cloudflare Worker API:** `https://staylynf-api.staylynf-api.workers.dev` (APAC D1 database `staylynf-db`, 14 tables migrated, ₹0/mo free tier, live verified)
-- **Next Immediate Step:** Phase 5 — Add `app-tenant/google-services.json`, add Dockerized `Jenkinsfile` for CV proof, Baseline Profiles + R8 release build verification, and Play Store 12-tester closed test.
+  - **Firebase Project:** `staylynf` (both `app-owner/google-services.json` and `app-tenant/google-services.json` installed & gitignored; Google Sign-In & Phone OTP enabled)
+  - **Cloudflare Worker API:** `https://staylynf-api.staylynf-api.workers.dev` (APAC D1 database `staylynf-db`, 14 tables migrated, ₹0/mo free tier, live verified cross-app)
+- **Next Immediate Step:** Generate production upload keystore (`docs/PLAY_STORE_RELEASE_CHECKLIST.md`), register release SHA-1/SHA-256 in Firebase, build signed `.aab`s, and upload to Google Play Closed Testing (12 testers × 14 days).
 
 | Phase | Milestone | Status |
 | :--- | :--- | :--- |
@@ -99,7 +101,7 @@
 | **Phase 3** | *StayLynf Manager* (`:app-owner`) full Figma UI implementation (all 15 frames) | **Done** |
 | **Phase 3.6** | *StayLynf Manager* (`:app-owner`) Production Integration (Live Firebase Auth, Zero Fake Data, Real Camera/KYC, Full Cloud Sync) | **Done** |
 | **Phase 4** | *StayLynf Resident* (`:app-tenant`) full feature implementation (all 6 frames, Room SSOT, Live API, UPI Pay, PDF, Camera) | **Done** |
-| **Phase 5** | Baseline Profiles, R8 audit, Dockerized `Jenkinsfile`, Play Store 12-tester closed test & Launch | **Next (Ready)** |
+| **Phase 5** | R8 Release Minification/Shrinking, Dockerized `Jenkinsfile`, Live Cross-App E2E Verification, Play Store Release Checklist | **Done** |
 
 ---
 
@@ -144,3 +146,4 @@
 - **2026-12-28 (Iteration 26):** Completed Phase 4.3 (**Phase 4 — StayLynf Resident `:app-tenant` 100% Complete!**) on `feat/PG-23-tenant-issues-mypg`: built `ResidentIssuesScreen` (raise issue with real Camera/Gallery capture + 3-step live timeline) and `ResidentMyPgScreen` (1-tap Wi-Fi copy, House Rules, live Move-Out Deposit Refund Estimator via `BillingCalculator`, real Sign Out clearing Room DB). Verified full monorepo (`:app-owner` + `:app-tenant` + `:core:model:test` `BUILD SUCCESSFUL in 4s`) + backend (`tsc` + `12/12` Vitest tests).
 - **2026-12-28 (Iteration 27):** Completed deep overnight audit & bugfixes (`fix/PG-24-audit-api-contracts-and-pdf-fixes`): fixed 5 critical production bugs — (1) `createProperty` now pulls canonical server-seeded Floor IDs from D1 so `addRoom` never 404s, (2) `verifyTenantUpiPayment` fixed to `POST` with `{"action":"APPROVE"|"REJECT"}`, (3) `ElectricityBillingScreen` outbox fixed to `POST /rooms/:roomId/meter-readings` with `occupantDays`, (4) `TenantSyncRepository.submitUpiPaymentProof` fixed to tenant-scoped `POST /tenancies/my-invoices/:invoiceId/upi-proof`, (5) removed final hardcoded `"GreenView Residency"` / `"27 Dec 2026"` strings from owner PDF receipts (`BUILD SUCCESSFUL in 3s`).
 - **2026-12-28 (Iteration 28):** Ran full authenticated E2E MobileCraft test on Pixel 10a (`emulator-5554`), logged 26 issues in `docs/E2E_BUG_REPORT.md`, and fixed all 24 code-level bugs across `PG-25` (canonical client UUIDs & invite code across D1/Room, live Cloudflare Worker redeploy, `GetSignInWithGoogleOption` fallback, clean Firebase error mapping, Logout unsynced-data confirmation guard) and `PG-26` (KYC photo persistence, Exit Settlement outbox sync + `tenancyId` routing, real electricity `daysStayed` + local invoice updates, full Tenancies/Complaints/Notices/`my-stay` pulls, real PG Profile/Billing editors + CSV export + Warden invite, month switcher, real bed due balances, `AddRoom` validation, Invite Sheet `Done` button, Indian currency formatting). Verified `BUILD SUCCESSFUL in 5s` + `12/12` backend tests.
+- **2026-12-29 (Iteration 29 — Cross-App E2E & Phase 5 Complete):** Ran live Manager ↔ Resident cross-app E2E test on `emulator-5554` (`PG-27`), fixed ISO-8601 timestamp deserialization (`EpochMillisSerializer`), Resident complaint endpoint (`/api/v1/tenancies/my-complaints`), duplicate `Base Rent` line item cleanup, and `tenantName`/`roomNumber` enrichment; verified live UPI proof → Owner approval → Resident Paid and Resident complaint → Owner Resolved (`0` crashes). Completed Phase 5 (`PG-28`): enabled R8 minification & resource shrinking with verified `proguard-rules.pro` + env-var release signing for both apps, added Dockerized `Jenkinsfile` + `ci/Dockerfile.android`, and wrote `docs/PLAY_STORE_RELEASE_CHECKLIST.md`.
