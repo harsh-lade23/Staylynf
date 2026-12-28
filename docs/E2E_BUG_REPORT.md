@@ -4,7 +4,7 @@
 **Test Environment:** Pixel 10a Android Emulator (`emulator-5554`, `sdk_gphone16k_arm64`) via **MobileCraft MCP** + Full Code/API Contract E2E Audit  
 **Builds Tested:** `com.nuvi.staylynf.owner` (`app-owner-debug.apk`) & `com.nuvi.staylynf.tenant` (`app-tenant-debug.apk`) against live Cloudflare Worker (`https://staylynf-api.staylynf-api.workers.dev`)  
 **Crash Check (`android_crashes`):** **0 crashes / 0 ANRs** in both StayLynf apps.  
-**Status:** Documented only — **no fixes applied yet** (per user instruction).
+**Status:** **24 of 26 bugs FIXED & verified** across `PG-25` (live Cloudflare Worker redeployed) and `PG-26` (`BUILD SUCCESSFUL in 5s`). Remaining 2 items are Firebase Console actions (`BUG-01` Enable Phone Auth + `BUG-05` drop `app-tenant/google-services.json`).
 
 ---
 

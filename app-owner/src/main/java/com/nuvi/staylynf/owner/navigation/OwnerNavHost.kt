@@ -73,7 +73,7 @@ object OwnerRoutes {
     const val ADD_TENANT = "add_tenant/{roomId}/{bedId}"
     const val INVOICE_DETAIL = "invoice_detail/{invoiceId}"
     const val ELECTRICITY_BILLING = "electricity_billing"
-    const val EXIT_SETTLEMENT = "exit_settlement/{tenantName}/{roomAndBed}"
+    const val EXIT_SETTLEMENT = "exit_settlement/{tenancyId}/{tenantName}/{roomAndBed}"
     const val STAFF_SETTINGS = "staff_settings"
 
     const val TAB_HOME = "tab_home"
@@ -84,8 +84,11 @@ object OwnerRoutes {
     fun roomDetail(roomId: String) = "room_detail/$roomId"
     fun addTenant(roomId: String, bedId: String) = "add_tenant/$roomId/$bedId"
     fun invoiceDetail(invoiceId: String) = "invoice_detail/$invoiceId"
-    fun exitSettlement(tenantName: String, roomAndBed: String) =
-        "exit_settlement/$tenantName/$roomAndBed"
+    fun exitSettlement(tenancyId: String, tenantName: String, roomAndBed: String): String {
+        val encName = java.net.URLEncoder.encode(tenantName, "UTF-8")
+        val encRoom = java.net.URLEncoder.encode(roomAndBed, "UTF-8")
+        return "exit_settlement/$tenancyId/$encName/$encRoom"
+    }
 }
 
 @Composable
@@ -123,6 +126,8 @@ fun OwnerNavHost(
         }
     }
 
+    var initialMainTab by rememberSaveable { mutableStateOf(OwnerRoutes.TAB_HOME) }
+
     NavHost(
         navController = navController,
         startDestination = initialRoute,
@@ -152,8 +157,21 @@ fun OwnerNavHost(
             )
             PropertySetupRoute(
                 viewModel = vm,
-                onBack = { navController.popBackStack() },
+                onBack = {
+                    // BUG-19: If PropertySetup is root after login, allow signing out instead of stranding user
+                    if (!navController.popBackStack()) {
+                        coroutineScope.launch {
+                            withContext(Dispatchers.IO) { database.clearAllTables() }
+                            authManager.signOut()
+                            navController.navigate(OwnerRoutes.LOGIN) {
+                                popUpTo(0) { inclusive = true }
+                            }
+                        }
+                    }
+                },
                 onPropertySaved = {
+                    // BUG-20: "Save & Add Rooms →" lands directly on Rooms tab
+                    initialMainTab = OwnerRoutes.TAB_ROOMS
                     navController.navigate(OwnerRoutes.MAIN_SHELL) {
                         popUpTo(OwnerRoutes.LOGIN) { inclusive = true }
                     }
@@ -163,6 +181,7 @@ fun OwnerNavHost(
 
         composable(OwnerRoutes.MAIN_SHELL) {
             OwnerMainShell(
+                initialTab = initialMainTab,
                 database = database,
                 syncRepository = syncRepository,
                 roomsViewModel = roomsViewModel,
@@ -226,9 +245,13 @@ fun OwnerNavHost(
                     onSettleExit = { bedId ->
                         val bed = room.beds.firstOrNull { it.id == bedId }
                         val tenantName = bed?.tenantName ?: "Tenant"
+                        val tenancyId = bed?.tenancyId ?: "unknown"
                         navController.navigate(
-                            OwnerRoutes.exitSettlement(tenantName, "${room.roomNumber} - ${bed?.label ?: "Bed"}"),
+                            OwnerRoutes.exitSettlement(tenancyId, tenantName, "${room.roomNumber} - ${bed?.label ?: "Bed"}"),
                         )
+                    },
+                    onMarkOnNotice = { bedId ->
+                        roomsViewModel.markBedOnNotice(bedId)
                     },
                 )
             }
@@ -251,7 +274,7 @@ fun OwnerNavHost(
                 bedLabel = bed?.label ?: "Bed",
                 defaultMonthlyRent = bed?.monthlyRent ?: room?.baseRent ?: 9500.0,
                 onBack = { navController.popBackStack() },
-                onSaveTenant = { name, phone, moveIn, rent, deposit, notice ->
+                onSaveTenant = { name, phone, moveIn, rent, deposit, notice, kycUri ->
                     roomsViewModel.onboardTenant(
                         roomId = roomId,
                         bedId = bedId,
@@ -261,6 +284,7 @@ fun OwnerNavHost(
                         monthlyRent = rent,
                         securityDeposit = deposit,
                         noticePeriodDays = notice,
+                        kycPhotoUri = kycUri,
                     )
                 },
                 onDoneAfterInvite = { navController.popBackStack() },
@@ -302,14 +326,24 @@ fun OwnerNavHost(
         composable(
             route = OwnerRoutes.EXIT_SETTLEMENT,
             arguments = listOf(
+                navArgument("tenancyId") { type = NavType.StringType },
                 navArgument("tenantName") { type = NavType.StringType },
                 navArgument("roomAndBed") { type = NavType.StringType },
             ),
         ) { backStackEntry ->
-            val tenantName = backStackEntry.arguments?.getString("tenantName") ?: "Tenant"
-            val roomAndBed = backStackEntry.arguments?.getString("roomAndBed") ?: "Room"
+            val tenancyId = backStackEntry.arguments?.getString("tenancyId").orEmpty()
+            val tenantName = java.net.URLDecoder.decode(
+                backStackEntry.arguments?.getString("tenantName") ?: "Tenant",
+                "UTF-8",
+            )
+            val roomAndBed = java.net.URLDecoder.decode(
+                backStackEntry.arguments?.getString("roomAndBed") ?: "Room",
+                "UTF-8",
+            )
             ExitSettlementScreen(
                 database = database,
+                syncRepository = syncRepository,
+                tenancyId = tenancyId,
                 tenantName = tenantName,
                 roomAndBed = roomAndBed,
                 pdfGenerator = pdfGenerator,
@@ -322,6 +356,7 @@ fun OwnerNavHost(
 
 @Composable
 private fun OwnerMainShell(
+    initialTab: String = OwnerRoutes.TAB_HOME,
     database: StayLynfDatabase,
     syncRepository: OwnerSyncRepository,
     roomsViewModel: RoomsViewModel,
@@ -362,7 +397,7 @@ private fun OwnerMainShell(
         )
     }
 
-    var currentTab by rememberSaveable { mutableStateOf(OwnerRoutes.TAB_HOME) }
+    var currentTab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,

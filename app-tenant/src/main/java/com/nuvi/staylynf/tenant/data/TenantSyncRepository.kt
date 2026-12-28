@@ -97,6 +97,32 @@ class TenantSyncRepository(
     suspend fun pullResidentInvoices(): Result<Int> {
         syncCoordinator.requestImmediateSync()
         return runCatching {
+            // BUG-10: Refresh stay & property details (Wi-Fi password, House Rules, Owner UPI ID)
+            runCatching {
+                val stayDto = apiService.getMyStay().stay
+                val propDto = stayDto?.property
+                if (stayDto != null && propDto != null) {
+                    database.propertyDao().upsertProperty(
+                        PropertyEntity(
+                            id = propDto.id,
+                            ownerId = propDto.ownerId,
+                            name = propDto.name,
+                            address = propDto.address,
+                            city = propDto.city,
+                            upiId = propDto.upiId,
+                            electricityRatePerUnit = propDto.electricityRatePerUnit,
+                            billingDay = propDto.billingDay,
+                            billingCycleType = propDto.billingCycleType,
+                            wifiName = propDto.wifiName,
+                            wifiPassword = propDto.wifiPassword,
+                            houseRules = propDto.houseRules,
+                            currentUserRole = UserRole.TENANT.name,
+                            syncState = SyncState.SYNCED.name,
+                        ),
+                    )
+                }
+            }
+
             val invoices = apiService.getMyInvoices().invoices
             if (invoices.isNotEmpty()) {
                 database.billingDao().upsertInvoices(

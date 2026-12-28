@@ -52,6 +52,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import android.content.Intent
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvi.staylynf.core.auth.StayLynfAuthManager
 import com.nuvi.staylynf.core.database.StayLynfDatabase
@@ -63,7 +65,10 @@ import com.nuvi.staylynf.core.designsystem.component.StayLynfTextField
 import com.nuvi.staylynf.core.designsystem.theme.StayLynfTheme
 import com.nuvi.staylynf.core.sync.SyncCoordinator
 import com.nuvi.staylynf.owner.data.OwnerSyncRepository
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.io.File
 
 /**
  * Figma Frame `1:1433` — PG Settings, Offline Sync Health & Staff/Caretaker RBAC.
@@ -90,7 +95,10 @@ fun StaffSettingsScreen(
     val currentUser by authManager.currentUser.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var showInviteDialog by remember { mutableStateOf(false) }
+    var showEditProfileDialog by remember { mutableStateOf(false) }
+    var showEditBillingDialog by remember { mutableStateOf(false) }
     var showLogoutConfirmDialog by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -275,21 +283,54 @@ fun StaffSettingsScreen(
                         icon = Icons.Outlined.Apartment,
                         title = "PG Profile & UPI ID",
                         subtitle = propertyLabel,
-                        onClick = { scope.launch { snackbarHostState.showSnackbar("PG Profile: $propertyLabel") } },
+                        onClick = { if (activeProperty != null) showEditProfileDialog = true },
                     )
                     HorizontalDivider(thickness = 1.dp, color = semantic.cardBorder)
                     SettingsRow(
                         icon = Icons.Outlined.Bolt,
                         title = "Default Electricity Rate & Billing Day",
                         subtitle = billingLabel,
-                        onClick = { scope.launch { snackbarHostState.showSnackbar("Billing: $billingLabel") } },
+                        onClick = { if (activeProperty != null) showEditBillingDialog = true },
                     )
                     HorizontalDivider(thickness = 1.dp, color = semantic.cardBorder)
                     SettingsRow(
                         icon = Icons.Outlined.TableView,
                         title = "Export Monthly Ledger (CSV)",
                         subtitle = null,
-                        onClick = { scope.launch { snackbarHostState.showSnackbar("Monthly CSV export generated") } },
+                        onClick = {
+                            val prop = activeProperty
+                            if (prop == null) {
+                                scope.launch { snackbarHostState.showSnackbar("No active property to export") }
+                            } else {
+                                scope.launch {
+                                    val monthKey = syncRepository.currentBillingMonthKey()
+                                    val invoices = database.billingDao()
+                                        .observeInvoicesForMonth(prop.id, monthKey)
+                                        .first()
+                                    val csv = buildString {
+                                        appendLine("Tenant,Room,Month,Total,Paid,Balance,Status,DueDate")
+                                        invoices.forEach { inv ->
+                                            val bal = (inv.totalAmount - inv.paidAmount).coerceAtLeast(0.0)
+                                            appendLine("\"${inv.tenantName}\",\"${inv.roomNumber}\",$monthKey,${inv.totalAmount},${inv.paidAmount},$bal,${inv.status},${inv.dueDate}")
+                                        }
+                                    }
+                                    val outDir = File(context.cacheDir, "receipts").apply { mkdirs() }
+                                    val csvFile = File(outDir, "staylynf_ledger_$monthKey.csv")
+                                    csvFile.writeText(csv)
+                                    val uri = FileProvider.getUriForFile(
+                                        context,
+                                        "${context.packageName}.fileprovider",
+                                        csvFile,
+                                    )
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/csv"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(shareIntent, "Export Monthly Ledger CSV"))
+                                }
+                            }
+                        },
                     )
                     HorizontalDivider(thickness = 1.dp, color = semantic.cardBorder)
                     Row(
@@ -332,13 +373,108 @@ fun StaffSettingsScreen(
                 StayLynfPrimaryButton(
                     text = "Send Invite",
                     onClick = {
-                        showInviteDialog = false
-                        scope.launch { snackbarHostState.showSnackbar("Warden RBAC invite queued") }
+                        val propId = activeProperty?.id
+                        if (phone.length == 10 && propId != null) {
+                            scope.launch {
+                                syncRepository.inviteWarden(propId, phone)
+                                snackbarHostState.showSnackbar("Warden invite queued for +91 $phone")
+                            }
+                            showInviteDialog = false
+                        }
                     },
                 )
             },
             dismissButton = {
                 TextButton(onClick = { showInviteDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    // BUG-11: Real Edit PG Profile & UPI ID Dialog
+    val propForProfile = activeProperty
+    if (showEditProfileDialog && propForProfile != null) {
+        var nameInput by remember(propForProfile) { mutableStateOf(propForProfile.name) }
+        var upiInput by remember(propForProfile) { mutableStateOf(propForProfile.upiId.orEmpty()) }
+        AlertDialog(
+            onDismissRequest = { showEditProfileDialog = false },
+            title = { Text("Edit PG Profile & UPI ID", style = MaterialTheme.typography.titleLarge) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    StayLynfTextField(
+                        value = nameInput,
+                        onValueChange = { nameInput = it },
+                        label = "PG / Property Name",
+                    )
+                    StayLynfTextField(
+                        value = upiInput,
+                        onValueChange = { upiInput = it },
+                        label = "Owner UPI ID",
+                        placeholder = "e.g., mypg@okaxis",
+                    )
+                }
+            },
+            confirmButton = {
+                StayLynfPrimaryButton(
+                    text = "Save",
+                    onClick = {
+                        scope.launch {
+                            syncRepository.updatePropertySettings(
+                                property = propForProfile,
+                                newName = nameInput,
+                                newUpiId = upiInput,
+                            )
+                            snackbarHostState.showSnackbar("PG profile updated & queued for sync")
+                        }
+                        showEditProfileDialog = false
+                    },
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditProfileDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    // BUG-11: Real Edit Electricity Rate & Billing Day Dialog
+    val propForBilling = activeProperty
+    if (showEditBillingDialog && propForBilling != null) {
+        var rateInput by remember(propForBilling) { mutableStateOf(propForBilling.electricityRatePerUnit.toString()) }
+        var dayInput by remember(propForBilling) { mutableStateOf(propForBilling.billingDay.toString()) }
+        AlertDialog(
+            onDismissRequest = { showEditBillingDialog = false },
+            title = { Text("Electricity & Billing Day", style = MaterialTheme.typography.titleLarge) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    StayLynfTextField(
+                        value = rateInput,
+                        onValueChange = { rateInput = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        label = "Electricity Rate (₹/unit)",
+                    )
+                    StayLynfTextField(
+                        value = dayInput,
+                        onValueChange = { dayInput = it.filter(Char::isDigit).take(2) },
+                        label = "Rent Due Day (1–28)",
+                    )
+                }
+            },
+            confirmButton = {
+                StayLynfPrimaryButton(
+                    text = "Save",
+                    onClick = {
+                        scope.launch {
+                            syncRepository.updatePropertySettings(
+                                property = propForBilling,
+                                newElectricityRate = rateInput.toDoubleOrNull() ?: propForBilling.electricityRatePerUnit,
+                                newBillingDay = (dayInput.toIntOrNull() ?: propForBilling.billingDay).coerceIn(1, 28),
+                            )
+                            snackbarHostState.showSnackbar("Billing defaults updated & queued for sync")
+                        }
+                        showEditBillingDialog = false
+                    },
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditBillingDialog = false }) { Text("Cancel") }
             },
         )
     }

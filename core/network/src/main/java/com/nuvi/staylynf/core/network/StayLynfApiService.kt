@@ -1,6 +1,7 @@
 package com.nuvi.staylynf.core.network
 
 import com.nuvi.staylynf.core.network.dto.AuthMeResponseDto
+import com.nuvi.staylynf.core.network.dto.ComplaintsResponseDto
 import com.nuvi.staylynf.core.network.dto.CreatePropertyRequestDto
 import com.nuvi.staylynf.core.network.dto.FloorsResponseDto
 import com.nuvi.staylynf.core.network.dto.HealthResponseDto
@@ -8,10 +9,13 @@ import com.nuvi.staylynf.core.network.dto.InvoicesResponseDto
 import com.nuvi.staylynf.core.network.dto.JoinByInviteRequestDto
 import com.nuvi.staylynf.core.network.dto.JoinByInviteResponseDto
 import com.nuvi.staylynf.core.network.dto.MediaUploadResponseDto
+import com.nuvi.staylynf.core.network.dto.MyStayResponseDto
+import com.nuvi.staylynf.core.network.dto.NoticesResponseDto
 import com.nuvi.staylynf.core.network.dto.PropertiesResponseDto
 import com.nuvi.staylynf.core.network.dto.PropertyDto
 import com.nuvi.staylynf.core.network.dto.RegisterFcmTokenRequestDto
 import com.nuvi.staylynf.core.network.dto.RoomsResponseDto
+import com.nuvi.staylynf.core.network.dto.TenanciesResponseDto
 import okhttp3.RequestBody
 import okhttp3.ResponseBody
 import retrofit2.Response
@@ -56,8 +60,20 @@ interface StayLynfApiService {
         @Query("billingMonth") billingMonth: String? = null,
     ): InvoicesResponseDto
 
+    @GET("api/v1/properties/{propertyId}/tenancies")
+    suspend fun getTenancies(@Path("propertyId") propertyId: String): TenanciesResponseDto
+
+    @GET("api/v1/properties/{propertyId}/complaints")
+    suspend fun getComplaints(@Path("propertyId") propertyId: String): ComplaintsResponseDto
+
+    @GET("api/v1/properties/{propertyId}/notices")
+    suspend fun getNotices(@Path("propertyId") propertyId: String): NoticesResponseDto
+
     @POST("api/v1/tenancies/join")
     suspend fun joinByInviteCode(@Body body: JoinByInviteRequestDto): JoinByInviteResponseDto
+
+    @GET("api/v1/tenancies/my-stay")
+    suspend fun getMyStay(): MyStayResponseDto
 
     @GET("api/v1/tenancies/my-invoices")
     suspend fun getMyInvoices(): InvoicesResponseDto

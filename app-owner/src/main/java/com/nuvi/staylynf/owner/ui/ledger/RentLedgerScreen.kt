@@ -3,6 +3,7 @@ package com.nuvi.staylynf.owner.ui.ledger
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -74,6 +75,8 @@ fun RentLedgerRoute(
 
     RentLedgerScreen(
         uiState = uiState,
+        onPrevMonthClick = viewModel::selectPreviousMonth,
+        onNextMonthClick = viewModel::selectNextMonth,
         onSearchChange = viewModel::onSearchChange,
         onFilterSelect = viewModel::onFilterSelect,
         onMeterSplitClick = onOpenMeterSplit,
@@ -119,6 +122,8 @@ fun RentLedgerRoute(
 @Composable
 fun RentLedgerScreen(
     uiState: RentLedgerUiState,
+    onPrevMonthClick: () -> Unit = {},
+    onNextMonthClick: () -> Unit = {},
     onSearchChange: (String) -> Unit,
     onFilterSelect: (LedgerFilter) -> Unit,
     onMeterSplitClick: () -> Unit,
@@ -153,13 +158,29 @@ fun RentLedgerScreen(
                     color = MaterialTheme.colorScheme.surfaceVariant,
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = "Prev", modifier = Modifier.size(18.dp))
+                        Icon(
+                            Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+                            contentDescription = "Previous Month",
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable(onClick = onPrevMonthClick)
+                                .padding(4.dp)
+                                .size(18.dp),
+                        )
                         Text(uiState.billingMonthLabel, style = MaterialTheme.typography.labelLarge)
-                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "Next", modifier = Modifier.size(18.dp))
+                        Icon(
+                            Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                            contentDescription = "Next Month",
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable(onClick = onNextMonthClick)
+                                .padding(4.dp)
+                                .size(18.dp),
+                        )
                     }
                 }
 
@@ -200,14 +221,14 @@ fun RentLedgerScreen(
         ) {
             SummaryChip(
                 label = "Collected",
-                value = "₹${uiState.collectedTotal.toInt()}",
+                value = com.nuvi.staylynf.core.common.IndianCurrencyFormatter.format(uiState.collectedTotal),
                 bg = semantic.paidBg,
                 fg = semantic.paid,
                 modifier = Modifier.weight(1f),
             )
             SummaryChip(
                 label = "Pending",
-                value = "₹${uiState.pendingTotal.toInt()}",
+                value = com.nuvi.staylynf.core.common.IndianCurrencyFormatter.format(uiState.pendingTotal),
                 bg = semantic.overdueBg,
                 fg = semantic.overdue,
                 modifier = Modifier.weight(1f),

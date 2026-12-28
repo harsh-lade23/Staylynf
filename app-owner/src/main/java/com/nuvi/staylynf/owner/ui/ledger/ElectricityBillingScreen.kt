@@ -54,6 +54,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvi.staylynf.core.database.StayLynfDatabase
+import com.nuvi.staylynf.core.database.entity.InvoiceItemEntity
 import com.nuvi.staylynf.core.database.entity.MeterReadingEntity
 import com.nuvi.staylynf.core.database.entity.SyncOutboxEntity
 import com.nuvi.staylynf.core.designsystem.component.CapturedPhotoThumbnail
@@ -66,10 +67,13 @@ import com.nuvi.staylynf.core.designsystem.component.rememberStayLynfPhotoCaptur
 import com.nuvi.staylynf.core.designsystem.theme.StayLynfNumericTextStyles
 import com.nuvi.staylynf.core.designsystem.theme.StayLynfTheme
 import com.nuvi.staylynf.core.model.BillingCalculator
+import com.nuvi.staylynf.core.model.InvoiceItemType
 import com.nuvi.staylynf.core.model.SyncState
 import com.nuvi.staylynf.owner.data.OwnerSyncRepository
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import java.util.Calendar
 import java.util.Locale
 import java.util.UUID
 
@@ -226,9 +230,19 @@ fun ElectricityBillingScreen(
                     val savedReading = readingsByRoom[room.id]
                     val isExpanded = room.id == effectiveExpandedId
                     val roomBedIds = beds.filter { it.roomId == room.id }.map { it.id }.toSet()
+                    val totalDaysInMonth = remember { Calendar.getInstance().getActualMaximum(Calendar.DAY_OF_MONTH) }
+                    // BUG-08: Compute real days stayed in current billing month from moveInDate
                     val activeOccupants = tenancies
                         .filter { it.bedId in roomBedIds && (it.status == "ACTIVE" || it.status == "ON_NOTICE") }
-                        .map { it.tenantName to BillingCalculator.OccupantStaySlice(it.id, 30) }
+                        .map { t ->
+                            val days = if (t.moveInDate.startsWith(monthKey) && t.moveInDate.length == 10) {
+                                val moveInDay = t.moveInDate.takeLast(2).toIntOrNull() ?: 1
+                                (totalDaysInMonth - moveInDay + 1).coerceIn(1, totalDaysInMonth)
+                            } else {
+                                totalDaysInMonth
+                            }
+                            t.tenantName to BillingCalculator.OccupantStaySlice(t.id, days)
+                        }
 
                     if (!isExpanded) {
                         StayLynfCard(
@@ -483,6 +497,36 @@ fun ElectricityBillingScreen(
                                                                 ),
                                                             ),
                                                         )
+                                                        // BUG-08: Also attach prorated ELECTRICITY line item to local Room invoices immediately
+                                                        val monthInvoices = database.billingDao()
+                                                            .observeInvoicesForMonth(propertyId, monthKey)
+                                                            .first()
+                                                        splitResult.shares.forEach { share ->
+                                                            val inv = monthInvoices.firstOrNull { it.tenancyId == share.tenancyId }
+                                                            if (inv != null && share.amount > 0) {
+                                                                val elecAmount = share.amount.toDouble()
+                                                                database.billingDao().upsertInvoiceItems(
+                                                                    listOf(
+                                                                        InvoiceItemEntity(
+                                                                            id = "elec-${readingId}-${inv.id}",
+                                                                            invoiceId = inv.id,
+                                                                            itemType = InvoiceItemType.ELECTRICITY.name,
+                                                                            label = "${room.roomNumber} Electricity (${splitResult.totalUnits.toInt()} units)",
+                                                                            amount = elecAmount,
+                                                                        ),
+                                                                    ),
+                                                                )
+                                                                database.billingDao().upsertInvoices(
+                                                                    listOf(
+                                                                        inv.copy(
+                                                                            totalAmount = inv.totalAmount + elecAmount,
+                                                                            syncState = SyncState.PENDING.name,
+                                                                        ),
+                                                                    ),
+                                                                )
+                                                            }
+                                                        }
+
                                                         val occupantDaysJson = activeOccupants.joinToString(",") { (_, slice) ->
                                                             """{"tenancyId":"${slice.tenancyId}","daysStayed":${slice.daysStayed}}"""
                                                         }
