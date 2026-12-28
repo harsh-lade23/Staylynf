@@ -78,6 +78,9 @@ interface StayLynfApiService {
     @GET("api/v1/tenancies/my-invoices")
     suspend fun getMyInvoices(): InvoicesResponseDto
 
+    @GET("api/v1/tenancies/my-complaints")
+    suspend fun getMyComplaints(): ComplaintsResponseDto
+
     @POST("api/v1/media/{propertyId}/{category}")
     suspend fun uploadMedia(
         @Path("propertyId") propertyId: String,

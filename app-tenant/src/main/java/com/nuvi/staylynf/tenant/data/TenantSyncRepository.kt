@@ -178,6 +178,31 @@ class TenantSyncRepository(
                     database.billingDao().upsertPayments(allPayments)
                 }
             }
+
+            // Also pull latest resident maintenance ticket statuses (OPEN -> IN_PROGRESS -> RESOLVED)
+            runCatching {
+                val remoteComplaints = apiService.getMyComplaints().complaints
+                if (remoteComplaints.isNotEmpty()) {
+                    database.billingDao().upsertComplaints(
+                        remoteComplaints.map { c ->
+                            ComplaintEntity(
+                                id = c.id,
+                                propertyId = c.propertyId,
+                                tenancyId = c.tenancyId,
+                                category = c.category,
+                                title = c.title,
+                                description = c.description,
+                                photoR2Key = c.photoR2Key,
+                                status = c.status,
+                                assignedToUserId = c.assignedToUserId,
+                                createdAtEpochMs = c.createdAt,
+                                updatedAtEpochMs = c.updatedAt,
+                                syncState = SyncState.SYNCED.name,
+                            )
+                        },
+                    )
+                }
+            }
             invoices.size
         }
     }
@@ -277,9 +302,9 @@ class TenantSyncRepository(
                 clientMutationId = UUID.randomUUID().toString(),
                 entityType = "COMPLAINT",
                 entityId = complaintId,
-                endpointPath = "/api/v1/properties/$propertyId/complaints",
+                endpointPath = "/api/v1/tenancies/my-complaints",
                 httpMethod = "POST",
-                payloadJson = """{"category":"${escapeJson(category)}","title":"${escapeJson(cleanTitle)}","description":"${escapeJson(cleanDesc)}"}""",
+                payloadJson = """{"id":"$complaintId","category":"${escapeJson(category)}","title":"${escapeJson(cleanTitle)}","description":"${escapeJson(cleanDesc)}"}""",
                 createdAtEpochMs = nowMs,
             ),
         )

@@ -19,6 +19,7 @@ operationsRoutes.use("/properties/*", authMiddleware);
 operationsRoutes.use("/tenancies/*", authMiddleware);
 
 const createComplaintSchema = z.object({
+  id: z.string().min(4).max(120).optional(),
   category: z.string().trim().min(2).max(50),
   title: z.string().trim().min(3).max(120),
   description: z.string().trim().min(3).max(1000),
@@ -69,7 +70,11 @@ operationsRoutes.post(
     }
 
     const now = new Date();
-    const id = crypto.randomUUID();
+    const id = body.id ?? crypto.randomUUID();
+    const existing = await db.query.complaints.findFirst({ where: eq(complaints.id, id) });
+    if (existing) {
+      return c.json({ id: existing.id, status: existing.status, duplicate: true }, 200);
+    }
     await db.insert(complaints).values({
       id,
       propertyId: stay.propertyId,
