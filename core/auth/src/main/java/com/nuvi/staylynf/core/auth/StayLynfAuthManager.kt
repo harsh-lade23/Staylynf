@@ -10,12 +10,14 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseException
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.FirebaseTooManyRequestsException
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
@@ -169,20 +171,24 @@ class StayLynfAuthManager(
 
         return try {
             val credentialManager = CredentialManager.create(activity)
-            val googleIdOption = GetGoogleIdOption.Builder()
-                .setFilterByAuthorizedAccounts(false)
-                .setServerClientId(webClientId)
-                .setAutoSelectEnabled(false)
-                .build()
-
-            val request = GetCredentialRequest.Builder()
-                .addCredentialOption(googleIdOption)
-                .build()
-
-            val response = credentialManager.getCredential(
-                request = request,
-                context = activity,
-            )
+            val response = try {
+                val googleIdOption = GetGoogleIdOption.Builder()
+                    .setFilterByAuthorizedAccounts(false)
+                    .setServerClientId(webClientId)
+                    .setAutoSelectEnabled(false)
+                    .build()
+                val request = GetCredentialRequest.Builder()
+                    .addCredentialOption(googleIdOption)
+                    .build()
+                credentialManager.getCredential(request = request, context = activity)
+            } catch (_: NoCredentialException) {
+                // Fallback for fresh devices/emulators with no signed-in Google account yet (BUG-02)
+                val signInWithGoogleOption = GetSignInWithGoogleOption.Builder(webClientId).build()
+                val fallbackRequest = GetCredentialRequest.Builder()
+                    .addCredentialOption(signInWithGoogleOption)
+                    .build()
+                credentialManager.getCredential(request = fallbackRequest, context = activity)
+            }
 
             val credential = response.credential
             if (credential is CustomCredential &&
@@ -239,9 +245,19 @@ class StayLynfAuthManager(
         is FirebaseNetworkException -> {
             "No internet connection. Please connect to sign in."
         }
+        is FirebaseAuthException -> {
+            when (e.errorCode) {
+                "ERROR_OPERATION_NOT_ALLOWED" ->
+                    "Phone OTP sign-in is temporarily unavailable. Please continue with Google."
+                "ERROR_SESSION_EXPIRED" ->
+                    "OTP expired. Please request a new code."
+                "ERROR_INVALID_PHONE_NUMBER" ->
+                    "Please enter a valid 10-digit Indian mobile number."
+                else -> "Sign-in failed (${e.errorCode}). Please try again."
+            }
+        }
         else -> {
-            e.localizedMessage?.takeIf { it.isNotBlank() }
-                ?: "Authentication failed. Please try again."
+            "Authentication failed. Please check your connection and try again."
         }
     }
 }

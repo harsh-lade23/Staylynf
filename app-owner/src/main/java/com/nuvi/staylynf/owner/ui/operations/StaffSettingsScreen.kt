@@ -91,6 +91,7 @@ fun StaffSettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var showInviteDialog by remember { mutableStateOf(false) }
+    var showLogoutConfirmDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -294,7 +295,7 @@ fun StaffSettingsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable(onClick = onLogout)
+                            .clickable { showLogoutConfirmDialog = true }
                             .padding(horizontal = 16.dp, vertical = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -338,6 +339,48 @@ fun StaffSettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showInviteDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    // BUG-24: Guard against silently wiping unsynced offline mutations on Logout
+    if (showLogoutConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showLogoutConfirmDialog = false },
+            title = {
+                Text(
+                    text = if (pendingCount > 0) "Unsynced Changes Pending" else "Log Out?",
+                    style = MaterialTheme.typography.titleLarge,
+                )
+            },
+            text = {
+                Text(
+                    text = if (pendingCount > 0) {
+                        "You have $pendingCount unsynced update(s) saved offline. Logging out now will permanently clear local unsynced data. Sync first or log out anyway?"
+                    } else {
+                        "Are you sure you want to log out of StayLynf Manager?"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showLogoutConfirmDialog = false
+                        onLogout()
+                    },
+                ) {
+                    Text(
+                        text = if (pendingCount > 0) "Log Out Anyway" else "Log Out",
+                        color = semantic.overdue,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLogoutConfirmDialog = false }) {
+                    Text("Cancel")
+                }
             },
         )
     }

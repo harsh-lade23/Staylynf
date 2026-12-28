@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -74,10 +75,15 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nuvi.staylynf.core.designsystem.component.CapturedPhotoThumbnail
 import com.nuvi.staylynf.core.designsystem.component.StayLynfOutlinedButton
 import com.nuvi.staylynf.core.designsystem.component.StayLynfPrimaryButton
 import com.nuvi.staylynf.core.designsystem.component.StayLynfTextField
+import com.nuvi.staylynf.core.designsystem.component.rememberStayLynfPhotoCapture
 import com.nuvi.staylynf.core.designsystem.theme.StayLynfTheme
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Figma Frames `1:679` (Add Tenant) & `1:770` (Tenant Added & 6-Digit Invite Code Sheet).
@@ -101,15 +107,27 @@ fun AddTenantScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val todayDate = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
     var fullName by rememberSaveable { mutableStateOf("") }
     var phoneDigits by rememberSaveable { mutableStateOf("") }
-    var moveInDate by rememberSaveable { mutableStateOf("2026-12-27") }
+    var moveInDate by rememberSaveable { mutableStateOf(todayDate) }
     var noticeDays by rememberSaveable { mutableStateOf(30) }
     var rentText by rememberSaveable { mutableStateOf(defaultMonthlyRent.toInt().toString()) }
     var depositText by rememberSaveable { mutableStateOf(defaultMonthlyRent.toInt().toString()) }
     var nameError by rememberSaveable { mutableStateOf<String?>(null) }
     var phoneError by rememberSaveable { mutableStateOf<String?>(null) }
     var showNoticeDropdown by remember { mutableStateOf(false) }
+
+    var kycPhotoUri by remember { mutableStateOf<Uri?>(null) }
+    var kycError by remember { mutableStateOf<String?>(null) }
+    val kycPhotoCapture = rememberStayLynfPhotoCapture(
+        title = "Tenant KYC Document",
+        onPhotoSelected = { uri ->
+            kycPhotoUri = uri
+            kycError = null
+        },
+        onError = { err -> kycError = err },
+    )
 
     var generatedInviteCode by rememberSaveable { mutableStateOf<String?>(null) }
     var copiedFeedback by remember { mutableStateOf(false) }
@@ -333,10 +351,15 @@ fun AddTenantScreen(
                 }
             }
 
-            // Optional KYC Upload Box
+            // Optional KYC Upload Box (Real Camera + Gallery Picker)
             Text("Tenant KYC Document", style = MaterialTheme.typography.labelLarge)
             val outlineColor = MaterialTheme.colorScheme.outlineVariant
-            Box(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable { kycPhotoCapture.openChooser() },
+            ) {
                 Canvas(modifier = Modifier.matchParentSize()) {
                     drawRoundRect(
                         color = outlineColor,
@@ -354,33 +377,58 @@ fun AddTenantScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(StayLynfTheme.semanticColors.mintTeal),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.CameraAlt,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    Column {
-                        Text(
-                            text = "Capture / Upload Aadhaar or ID\n(Stored securely)",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Optional — only visible to Owner",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    val capturedUri = kycPhotoUri
+                    if (capturedUri != null) {
+                        CapturedPhotoThumbnail(uri = capturedUri, size = 56.dp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "KYC Document Attached ✓",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = StayLynfTheme.semanticColors.paid,
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Tap to retake or choose a different photo",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(StayLynfTheme.semanticColors.mintTeal),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CameraAlt,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = "Capture / Upload Aadhaar or ID\n(Stored securely)",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Optional — tap to open Camera or Gallery",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
+            }
+            if (!kycError.isNullOrBlank()) {
+                Text(
+                    text = kycError.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
         }
     }

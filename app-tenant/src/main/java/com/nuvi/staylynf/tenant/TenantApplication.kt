@@ -1,7 +1,7 @@
 package com.nuvi.staylynf.tenant
 
 import android.app.Application
-import com.nuvi.staylynf.core.auth.AuthTokenProvider
+import com.nuvi.staylynf.core.auth.StayLynfAuthManager
 import com.nuvi.staylynf.core.database.StayLynfDatabase
 import com.nuvi.staylynf.core.network.NetworkFactory
 import com.nuvi.staylynf.core.network.StayLynfApiService
@@ -10,11 +10,16 @@ import com.nuvi.staylynf.core.sync.OutboxSyncEngine
 import com.nuvi.staylynf.core.sync.SyncCoordinator
 import com.nuvi.staylynf.core.sync.SyncDependenciesProvider
 import com.nuvi.staylynf.core.sync.WorkManagerSyncCoordinator
+import com.nuvi.staylynf.tenant.data.TenantSyncRepository
 
 /**
  * Application entry point & clean dependency container for StayLynf Resident (:app-tenant).
+ * Wires Firebase Auth, Room SSOT, live Cloudflare Worker API, WorkManager sync, and offline PDF generator.
  */
 class TenantApplication : Application() {
+
+    lateinit var authManager: StayLynfAuthManager
+        private set
 
     lateinit var database: StayLynfDatabase
         private set
@@ -25,23 +30,21 @@ class TenantApplication : Application() {
     lateinit var syncCoordinator: SyncCoordinator
         private set
 
+    lateinit var syncRepository: TenantSyncRepository
+        private set
+
     lateinit var pdfGenerator: StayLynfPdfGenerator
         private set
 
     override fun onCreate() {
         super.onCreate()
 
+        authManager = StayLynfAuthManager(this)
         database = StayLynfDatabase.build(this)
 
-        val tokenProvider = object : AuthTokenProvider {
-            override suspend fun getIdToken(forceRefresh: Boolean): String? = null
-        }
-
         val okHttp = NetworkFactory.createOkHttpClient(
-            tokenProvider = tokenProvider,
+            tokenProvider = authManager,
             isDebug = BuildConfig.DEBUG,
-            devUserIdProvider = { if (BuildConfig.DEBUG) "dev-tenant-1" else null },
-            devRoleProvider = { if (BuildConfig.DEBUG) "TENANT" else null },
         )
 
         apiService = NetworkFactory.createApiService(
@@ -54,6 +57,12 @@ class TenantApplication : Application() {
             apiService = apiService,
         )
         syncCoordinator = WorkManagerSyncCoordinator(this)
+        syncRepository = TenantSyncRepository(
+            authManager = authManager,
+            database = database,
+            apiService = apiService,
+            syncCoordinator = syncCoordinator,
+        )
         pdfGenerator = StayLynfPdfGenerator(this)
     }
 

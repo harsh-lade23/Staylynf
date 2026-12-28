@@ -252,18 +252,36 @@ class OwnerSyncRepository(
             ),
         )
 
-        // Starter Floor 1 (also synced to Cloudflare if online or queued)
-        val floorId = UUID.randomUUID().toString()
-        dao.upsertFloors(
-            listOf(
-                FloorEntity(
-                    id = floorId,
-                    propertyId = propertyId,
-                    name = "Floor 1",
-                    sortOrder = 1,
+        // Fetch canonical server-seeded floors when created online so addRoom uses real D1 floorIds
+        val remoteFloors = if (remoteCreated != null) {
+            runCatching { apiService.getFloors(propertyId).floors }.getOrNull()
+        } else null
+
+        if (!remoteFloors.isNullOrEmpty()) {
+            dao.upsertFloors(
+                remoteFloors.map { f ->
+                    FloorEntity(
+                        id = f.id,
+                        propertyId = f.propertyId,
+                        name = f.name,
+                        wingLabel = f.wingLabel,
+                        sortOrder = f.sortOrder,
+                        isArchived = f.isArchived,
+                    )
+                },
+            )
+        } else {
+            dao.upsertFloors(
+                listOf(
+                    FloorEntity(
+                        id = UUID.randomUUID().toString(),
+                        propertyId = propertyId,
+                        name = "Floor 1",
+                        sortOrder = 1,
+                    ),
                 ),
-            ),
-        )
+            )
+        }
         dao.upsertRoomTypes(
             listOf(
                 RoomTypeEntity(
@@ -319,15 +337,29 @@ class OwnerSyncRepository(
         val dao = database.propertyDao()
         val existingFloors = dao.observeFloors(propertyId).first()
         val matchedFloor = existingFloors.firstOrNull { it.name.equals(floorName, ignoreCase = true) }
+        val nowMs = System.currentTimeMillis()
         val floorId = matchedFloor?.id ?: UUID.randomUUID().toString().also { newFloorId ->
+            val sortOrder = existingFloors.size + 1
             dao.upsertFloors(
                 listOf(
                     FloorEntity(
                         id = newFloorId,
                         propertyId = propertyId,
                         name = floorName,
-                        sortOrder = existingFloors.size + 1,
+                        sortOrder = sortOrder,
                     ),
+                ),
+            )
+            // Enqueue floor creation BEFORE room creation so Cloudflare D1 never 404s on new floors (BUG-12)
+            database.syncOutboxDao().enqueue(
+                SyncOutboxEntity(
+                    clientMutationId = UUID.randomUUID().toString(),
+                    entityType = "FLOOR",
+                    entityId = newFloorId,
+                    endpointPath = "/api/v1/properties/$propertyId/floors",
+                    httpMethod = "POST",
+                    payloadJson = """{"id":"$newFloorId","name":"${escapeJson(floorName)}","sortOrder":$sortOrder}""",
+                    createdAtEpochMs = nowMs,
                 ),
             )
         }
@@ -361,8 +393,11 @@ class OwnerSyncRepository(
         }
         dao.upsertBeds(beds)
 
+        val bedsJson = beds.joinToString(",") { b ->
+            """{"id":"${b.id}","bedLabel":"${escapeJson(b.bedLabel)}"}"""
+        }
         val mutationId = UUID.randomUUID().toString()
-        val payload = """{"floorId":"$floorId","roomNumber":"${escapeJson(cleanRoomNumber)}","bedCount":$bedCount,"customRentOverride":$monthlyRent,"hasSubMeter":true}"""
+        val payload = """{"id":"$roomId","floorId":"$floorId","roomNumber":"${escapeJson(cleanRoomNumber)}","bedCount":$bedCount,"beds":[$bedsJson],"customRentOverride":$monthlyRent,"hasSubMeter":true}"""
         database.syncOutboxDao().enqueue(
             SyncOutboxEntity(
                 clientMutationId = mutationId,
@@ -371,7 +406,7 @@ class OwnerSyncRepository(
                 endpointPath = "/api/v1/properties/$propertyId/rooms",
                 httpMethod = "POST",
                 payloadJson = payload,
-                createdAtEpochMs = System.currentTimeMillis(),
+                createdAtEpochMs = nowMs + 1,
             ),
         )
         syncCoordinator.requestImmediateSync()
@@ -396,11 +431,13 @@ class OwnerSyncRepository(
         monthlyRent: Double,
         securityDeposit: Double,
         noticePeriodDays: Int,
+        inviteCode: String = Random.nextInt(100000, 999999).toString(),
+        kycPhotoUri: String? = null,
     ): String {
-        val inviteCode = Random.nextInt(100000, 999999).toString()
         val tenancyId = UUID.randomUUID().toString()
         val cleanName = tenantName.trim()
         val cleanPhone = tenantPhone.trim()
+        val cleanKyc = kycPhotoUri?.takeIf { it.isNotBlank() }
 
         database.propertyDao().upsertTenancies(
             listOf(
@@ -417,6 +454,7 @@ class OwnerSyncRepository(
                     agreedRent = monthlyRent,
                     securityDeposit = securityDeposit,
                     noticePeriodDays = noticePeriodDays,
+                    kycR2Key = cleanKyc,
                     status = TenancyStatus.ACTIVE.name,
                     syncState = SyncState.PENDING.name,
                 ),
@@ -437,8 +475,13 @@ class OwnerSyncRepository(
             ),
         )
 
-        // Generate current month's real rent invoice in Room so Rent Ledger is immediately populated
+        // Generate current month's real rent invoice using property's billingDay (never a past date for new move-in, BUG-25)
         val monthKey = currentBillingMonthKey()
+        val property = database.propertyDao().observeProperties().first().firstOrNull { it.id == propertyId }
+        val billingDayStr = (property?.billingDay ?: 5).coerceIn(1, 28).toString().padStart(2, '0')
+        val candidateDue = "$monthKey-$billingDayStr"
+        val dueDate = if (moveInDate.length == 10 && moveInDate > candidateDue) moveInDate else candidateDue
+
         val invoiceId = UUID.randomUUID().toString()
         database.billingDao().upsertInvoices(
             listOf(
@@ -452,7 +495,7 @@ class OwnerSyncRepository(
                     totalAmount = monthlyRent,
                     paidAmount = 0.0,
                     status = InvoiceStatus.DUE.name,
-                    dueDate = "$monthKey-05",
+                    dueDate = dueDate,
                     syncState = SyncState.PENDING.name,
                 ),
             ),
@@ -469,8 +512,9 @@ class OwnerSyncRepository(
             ),
         )
 
+        val kycJsonPart = cleanKyc?.let { ""","kycR2Key":"${escapeJson(it)}"""" } ?: ""
         val mutationId = UUID.randomUUID().toString()
-        val payload = """{"bedId":"$bedId","tenantName":"${escapeJson(cleanName)}","tenantPhone":"${escapeJson(cleanPhone)}","moveInDate":"${escapeJson(moveInDate)}","agreedRent":$monthlyRent,"securityDeposit":$securityDeposit,"noticePeriodDays":$noticePeriodDays}"""
+        val payload = """{"id":"$tenancyId","bedId":"$bedId","tenantName":"${escapeJson(cleanName)}","tenantPhone":"${escapeJson(cleanPhone)}","inviteCode":"$inviteCode","moveInDate":"${escapeJson(moveInDate)}","agreedRent":$monthlyRent,"securityDeposit":$securityDeposit,"noticePeriodDays":$noticePeriodDays$kycJsonPart,"initialInvoiceId":"$invoiceId","initialBillingMonth":"$monthKey","initialDueDate":"$dueDate"}"""
         database.syncOutboxDao().enqueue(
             SyncOutboxEntity(
                 clientMutationId = mutationId,
@@ -547,14 +591,15 @@ class OwnerSyncRepository(
             syncState = SyncState.PENDING.name,
         )
         val mutationId = UUID.randomUUID().toString()
-        val payload = """{"verificationStatus":"$verificationStatus"}"""
+        val action = if (approve) "APPROVE" else "REJECT"
+        val payload = """{"action":"$action"}"""
         database.syncOutboxDao().enqueue(
             SyncOutboxEntity(
                 clientMutationId = mutationId,
                 entityType = "PAYMENT_VERIFY",
                 entityId = paymentId,
                 endpointPath = "/api/v1/properties/$propertyId/payments/$paymentId/verify",
-                httpMethod = "PATCH",
+                httpMethod = "POST",
                 payloadJson = payload,
                 createdAtEpochMs = System.currentTimeMillis(),
             ),

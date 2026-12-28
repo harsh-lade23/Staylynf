@@ -44,8 +44,10 @@ import com.nuvi.staylynf.owner.data.OwnerSyncRepository
 import com.nuvi.staylynf.owner.ui.auth.AuthDestination
 import com.nuvi.staylynf.owner.ui.auth.ManagerAuthViewModel
 import com.nuvi.staylynf.owner.ui.auth.ManagerLoginRoute
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.nuvi.staylynf.owner.ui.dashboard.OwnerDashboardRoute
 import com.nuvi.staylynf.owner.ui.dashboard.OwnerDashboardViewModel
 import com.nuvi.staylynf.owner.ui.ledger.ElectricityBillingScreen
@@ -193,6 +195,10 @@ fun OwnerNavHost(
                 onBack = { navController.popBackStack() },
                 onLogout = {
                     coroutineScope.launch {
+                        // Wipe local Room cache on Sign Out so another account never sees stale PG data
+                        withContext(Dispatchers.IO) {
+                            database.clearAllTables()
+                        }
                         authManager.signOut()
                         navController.navigate(OwnerRoutes.LOGIN) {
                             popUpTo(0) { inclusive = true }
@@ -271,6 +277,8 @@ fun OwnerNavHost(
             if (invoice != null) {
                 InvoiceDetailScreen(
                     invoice = invoice,
+                    propertyName = ledgerState.propertyName,
+                    propertyAddress = ledgerState.propertyAddress,
                     pdfGenerator = pdfGenerator,
                     onBack = { navController.popBackStack() },
                     onRecordPayment = { amount, mode, note ->
@@ -285,6 +293,8 @@ fun OwnerNavHost(
 
         composable(OwnerRoutes.ELECTRICITY_BILLING) {
             ElectricityBillingScreen(
+                database = database,
+                syncRepository = syncRepository,
                 onBack = { navController.popBackStack() },
             )
         }
@@ -296,9 +306,10 @@ fun OwnerNavHost(
                 navArgument("roomAndBed") { type = NavType.StringType },
             ),
         ) { backStackEntry ->
-            val tenantName = backStackEntry.arguments?.getString("tenantName") ?: "Vikram Joshi"
-            val roomAndBed = backStackEntry.arguments?.getString("roomAndBed") ?: "Room 101 - Bed B"
+            val tenantName = backStackEntry.arguments?.getString("tenantName") ?: "Tenant"
+            val roomAndBed = backStackEntry.arguments?.getString("roomAndBed") ?: "Room"
             ExitSettlementScreen(
+                database = database,
                 tenantName = tenantName,
                 roomAndBed = roomAndBed,
                 pdfGenerator = pdfGenerator,

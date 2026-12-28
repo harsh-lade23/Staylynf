@@ -8,6 +8,7 @@ import com.nuvi.staylynf.core.auth.StayLynfAuthManager
 import com.nuvi.staylynf.core.database.StayLynfDatabase
 import com.nuvi.staylynf.core.database.entity.PropertyEntity
 import com.nuvi.staylynf.core.network.StayLynfApiService
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class AuthStep {
     PHONE_INPUT,
@@ -210,10 +212,13 @@ class ManagerAuthViewModel(
      * go to Set Up Your PG.
      */
     private suspend fun bootstrapBackendAndNavigate() {
-        // Best-effort live backend sync (gracefully falls back to Room if device is offline)
-        runCatching {
+        val syncResult = runCatching {
             apiService.getMe()
             val remoteProps = apiService.getProperties().properties
+            // Always replace stale local cache with the signed-in account's real server properties
+            withContext(Dispatchers.IO) {
+                database.clearAllTables()
+            }
             if (remoteProps.isNotEmpty()) {
                 remoteProps.forEach { dto ->
                     database.propertyDao().upsertProperty(
@@ -235,24 +240,39 @@ class ManagerAuthViewModel(
                     )
                 }
             }
+            remoteProps.isNotEmpty()
         }
 
-        val localProperties = database.propertyDao().observeProperties().first()
-        val destination = if (localProperties.isNotEmpty()) {
-            AuthDestination.MAIN_SHELL
-        } else {
-            AuthDestination.PROPERTY_SETUP
-        }
-
-        resendTimerJob?.cancel()
-        _uiState.update {
-            it.copy(
-                isSendingOtp = false,
-                isVerifyingOtp = false,
-                isSigningInWithGoogle = false,
-                authenticatedDestination = destination,
-            )
-        }
+        syncResult.fold(
+            onSuccess = { hasProperties ->
+                val destination = if (hasProperties) {
+                    AuthDestination.MAIN_SHELL
+                } else {
+                    AuthDestination.PROPERTY_SETUP
+                }
+                resendTimerJob?.cancel()
+                _uiState.update {
+                    it.copy(
+                        isSendingOtp = false,
+                        isVerifyingOtp = false,
+                        isSigningInWithGoogle = false,
+                        errorMessage = null,
+                        authenticatedDestination = destination,
+                    )
+                }
+            },
+            onFailure = { err ->
+                // Surface the real backend/network error clearly instead of silently opening stale data
+                _uiState.update {
+                    it.copy(
+                        isSendingOtp = false,
+                        isVerifyingOtp = false,
+                        isSigningInWithGoogle = false,
+                        errorMessage = "Signed in, but couldn't sync with server: ${err.localizedMessage ?: "Check your internet connection and tap again."}",
+                    )
+                }
+            },
+        )
     }
 
     private fun startResendCountdown() {

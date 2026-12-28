@@ -83,11 +83,11 @@
 ---
 
 ## 6. Current Status & Roadmap
-- **Active Phase:** `Phase 4 — StayLynf Resident (:app-tenant) UI & Live Cloud Integration`
+- **Active Phase:** `Phase 5 — Polish, Jenkins CV Proof & Play Store Closed Test Launch`
 - **Live Cloud Infrastructure:**
-  - **Firebase Project:** `staylynf` (`app-owner/google-services.json` installed & gitignored; Google Sign-In + Phone Auth enabled)
+  - **Firebase Project:** `staylynf` (`app-owner/google-services.json` installed & gitignored; drop `app-tenant/google-services.json` to activate Resident Google Sign-In)
   - **Cloudflare Worker API:** `https://staylynf-api.staylynf-api.workers.dev` (APAC D1 database `staylynf-db`, 14 tables migrated, ₹0/mo free tier, live verified)
-- **Next Immediate Step:** Step 4.1 (`PG-20`) — Build StayLynf Resident (`:app-tenant`) Join PG (`1:1744` — 6-digit invite code wired to live `/api/v1/tenancies/join`) & 4-tab `TenantNavHost`.
+- **Next Immediate Step:** Phase 5 — Add `app-tenant/google-services.json`, add Dockerized `Jenkinsfile` for CV proof, Baseline Profiles + R8 release build verification, and Play Store 12-tester closed test.
 
 | Phase | Milestone | Status |
 | :--- | :--- | :--- |
@@ -97,16 +97,16 @@
 | **Phase 1** | Cloudflare Workers + D1 (decoupled schema) + R2 + Firebase Auth/FCM Backend (`backend/`) | **Done** *(Deployed live!)* |
 | **Phase 2** | Shared Core Modules (`model`, `database`, `network`, `sync`, `auth`, `pdf`) + App Containers | **Done** |
 | **Phase 3** | *StayLynf Manager* (`:app-owner`) full Figma UI implementation (all 15 frames) | **Done** |
-| **Phase 3.6** | *StayLynf Manager* (`:app-owner`) Production Integration (Live Firebase Auth, Zero Fake Data, Full Cloud Sync) | **Done** |
-| **Phase 4** | *StayLynf Resident* (`:app-tenant`) full feature implementation (from Figma — all 6 frames, live API wired) | **Next (Ready)** |
-| **Phase 5** | Baseline Profiles, R8 audit, Dockerized `Jenkinsfile`, Play Store 12-tester closed test & Launch | Pending |
+| **Phase 3.6** | *StayLynf Manager* (`:app-owner`) Production Integration (Live Firebase Auth, Zero Fake Data, Real Camera/KYC, Full Cloud Sync) | **Done** |
+| **Phase 4** | *StayLynf Resident* (`:app-tenant`) full feature implementation (all 6 frames, Room SSOT, Live API, UPI Pay, PDF, Camera) | **Done** |
+| **Phase 5** | Baseline Profiles, R8 audit, Dockerized `Jenkinsfile`, Play Store 12-tester closed test & Launch | **Next (Ready)** |
 
 ---
 
-## 7. Active Phase Checklist (`Phase 4` — StayLynf Resident `:app-tenant`)
-- [ ] **4.1 — Resident Join PG & 4-Tab Nav Shell (`1:1744`):** Add Compose Navigation & Lifecycle + conditional `google-services` plugin to `:app-tenant`, build privacy-first `ResidentJoinPgScreen` (Firebase Auth + 6-digit Invite Code wired to live `POST /api/v1/tenancies/join`), and 4-tab `TenantNavHost` (`Home`, `Bills`, `Issues`, `My PG`).
-- [ ] **4.2 — Resident Home, Bills & Pay via UPI (`1:1797`, `1:1888`, `1:1977`):** Build `ResidentHomeScreen`, `ResidentBillsScreen` (transparent sub-meter math + offline A4 PDF receipt share), and `PayRentUpiSheet` (real `upi://pay` deep link intent + UTR proof submission).
-- [ ] **4.3 — Maintenance Issues & My PG / Move-Out Estimator (`1:1530`, `1:1618`):** Build `ResidentIssuesScreen` (raise complaint + 3-step timeline) and `ResidentMyPgScreen` (Wi-Fi copy, House Rules, Owner/Warden call, live Move-Out Deposit Refund Estimator).
+## 7. Active Phase Checklist (`Phase 4` — Completed!)
+- [x] **4.1 — Resident Join PG & 4-Tab Nav Shell (`1:1744`):** Added Compose Navigation, Lifecycle & conditional `google-services` plugin to `:app-tenant`, built `TenantSyncRepository` (live `POST /api/v1/tenancies/join`, `GET /api/v1/tenancies/my-invoices`, offline UPI proof & complaint outbox mutations, Room wipe on logout), Figma `1:1744` `ResidentJoinPgScreen` + `ResidentJoinViewModel` with real Google Sign-In, 6-digit invite code boxes, Loading/Error+Retry states, and 4-tab `TenantNavHost` (`BUILD SUCCESSFUL in 5s`).
+- [x] **4.2 — Resident Home, Bills & Pay via UPI (`1:1797`, `1:1888`, `1:1977`):** Built `ResidentHomeViewModel` (100% Room SSOT + live `/api/v1/tenancies/my-invoices` sync + Loading/Error+Retry), `ResidentHomeScreen`, `ResidentBillsScreen` (itemized rent/electricity + offline A4 PDF receipt share via `FileProvider`), and `PayRentUpiBottomSheet` (real `upi://pay` deep link + UTR & Camera/Gallery screenshot proof) (`BUILD SUCCESSFUL in 2s`).
+- [x] **4.3 — Maintenance Issues & My PG / Move-Out Estimator (`1:1530`, `1:1618`):** Built `ResidentIssuesScreen` (raise ticket with real Camera/Gallery photo capture + 3-step live timeline) and `ResidentMyPgScreen` (1-tap Wi-Fi copy, House Rules, live Move-Out Deposit Refund Estimator via `BillingCalculator`, real Sign Out clearing Room DB) (`BUILD SUCCESSFUL in 4s`).
 
 *(Phase 3.6 completed: 3.6A Live Cloudflare Worker + APAC D1 `PG-17`, 3.6B Real Firebase Phone OTP + Credential Manager Google Sign-In + Session Persistence `PG-18`, 3.6C+D Zero Hardcoded Data + Full Room SSOT + Bidirectional `OwnerSyncRepository` `PG-19`.)*
 
@@ -138,3 +138,8 @@
 - **2026-12-28 (Iteration 20):** Completed Step 3.6A (`feat/PG-17-cloudflare-live-deploy`): pivoted to making `:app-owner` 100% production-real before Phase 4. Connected Firebase project `staylynf`, created APAC Cloudflare D1 database `staylynf-db`, ran 14-table SQL migration remotely, made R2 optional for ₹0/no-card deploy, deployed `https://staylynf-api.staylynf-api.workers.dev` live (21ms startup), and updated Android app API base URLs.
 - **2026-12-28 (Iteration 21):** Completed Step 3.6B (`feat/PG-18-firebase-auth-and-session`): verified live Cloudflare Worker TLS (`200 OK` on `/health`, `401` on `/auth/me`), built `StayLynfAuthManager` (Firebase Phone OTP + AndroidX Credential Manager Google Sign-In + live RS256 Bearer JWT), `ManagerAuthViewModel` (60s resend timer + `/api/v1/auth/me` + `/api/v1/properties` bootstrap), inline 6-digit OTP UI in `ManagerLoginScreen`, persistent login across app restarts, and real Sign Out (`BUILD SUCCESSFUL in 5s`).
 - **2026-12-28 (Iteration 22):** Completed Steps 3.6C & 3.6D (**Phase 3.6 — Production-Real `:app-owner` 100% Complete!**) on `feat/PG-19-room-ssot-and-cloud-sync`: built `OwnerSyncRepository` for bidirectional Room ↔ Cloudflare D1 sync (pull properties/floors/rooms/beds/invoices + push/outbox every mutation), removed ALL hardcoded/sample data from Dashboard, Rooms, Rent Ledger, Issues & Notices, and Staff Settings, added clean empty states across every screen, and verified full build (`BUILD SUCCESSFUL in 8s`, zero warnings). Ready for Phase 4 (`:app-tenant`).
+- **2026-12-28 (Iteration 23):** Completed `PG-20` (`feat/PG-20-owner-hardening-camera-states`): fixed Logout to wipe local Room tables (`database.clearAllTables()`) and Login bootstrap to clear stale cache + surface real server/network errors with Retry; added shared `StayLynfLoadingBanner`, `StayLynfErrorBanner`, and privacy-first `rememberStayLynfPhotoCapture` (`TakePicture` via `FileProvider` + `PickVisualMedia` + downsampled `CapturedPhotoThumbnail`); wired real Camera/Gallery KYC capture in `AddTenantScreen` and Sub-Meter photo capture in `ElectricityBillingScreen`; removed all remaining hardcoded data from `ElectricityBillingScreen` & `ExitSettlementScreen` (`BUILD SUCCESSFUL in 7s`).
+- **2026-12-28 (Iteration 24):** Completed Phase 4.1 (`feat/PG-21-tenant-auth-join-nav`): inspected Figma `1:1744`, wired `StayLynfAuthManager` + `TenantSyncRepository` + conditional `google-services` plugin into `:app-tenant`, implemented privacy-first `ResidentJoinPgScreen` (Google Sign-In + 6-digit invite code boxes + Loading/Error+Retry) and 4-tab `TenantNavHost` (`BUILD SUCCESSFUL in 5s`).
+- **2026-12-28 (Iteration 25):** Completed Phase 4.2 (`feat/PG-22-tenant-home-bills-upi`): inspected Figma `1:1797`, `1:1888`, `1:1977`, built `ResidentHomeViewModel`, `ResidentHomeScreen`, `ResidentBillsScreen` (offline A4 PDF share), and `PayRentUpiBottomSheet` (real `upi://pay` deep link + UTR + Camera/Gallery screenshot proof) with zero hardcoded data (`BUILD SUCCESSFUL in 2s`).
+- **2026-12-28 (Iteration 26):** Completed Phase 4.3 (**Phase 4 — StayLynf Resident `:app-tenant` 100% Complete!**) on `feat/PG-23-tenant-issues-mypg`: built `ResidentIssuesScreen` (raise issue with real Camera/Gallery capture + 3-step live timeline) and `ResidentMyPgScreen` (1-tap Wi-Fi copy, House Rules, live Move-Out Deposit Refund Estimator via `BillingCalculator`, real Sign Out clearing Room DB). Verified full monorepo (`:app-owner` + `:app-tenant` + `:core:model:test` `BUILD SUCCESSFUL in 4s`) + backend (`tsc` + `12/12` Vitest tests).
+- **2026-12-28 (Iteration 27):** Completed deep overnight audit & bugfixes (`fix/PG-24-audit-api-contracts-and-pdf-fixes`): fixed 5 critical production bugs — (1) `createProperty` now pulls canonical server-seeded Floor IDs from D1 so `addRoom` never 404s, (2) `verifyTenantUpiPayment` fixed to `POST` with `{"action":"APPROVE"|"REJECT"}`, (3) `ElectricityBillingScreen` outbox fixed to `POST /rooms/:roomId/meter-readings` with `occupantDays`, (4) `TenantSyncRepository.submitUpiPaymentProof` fixed to tenant-scoped `POST /tenancies/my-invoices/:invoiceId/upi-proof`, (5) removed final hardcoded `"GreenView Residency"` / `"27 Dec 2026"` strings from owner PDF receipts (`BUILD SUCCESSFUL in 3s`).
