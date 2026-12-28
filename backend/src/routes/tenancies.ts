@@ -2,7 +2,7 @@ import { zValidator } from "@hono/zod-validator";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
-import { beds, createDb, properties, rooms, tenancies } from "../db";
+import { beds, createDb, invoiceItems, invoices, properties, rooms, tenancies } from "../db";
 import { authMiddleware } from "../middleware/auth";
 import { requirePropertyAccess } from "../middleware/rbac";
 import type { AppBindings } from "../types";
@@ -12,14 +12,19 @@ tenancyRoutes.use("/properties/*", authMiddleware);
 tenancyRoutes.use("/tenancies/*", authMiddleware);
 
 const onboardTenantSchema = z.object({
+  id: z.string().min(4).max(120).optional(),
   bedId: z.string().min(1),
   tenantName: z.string().trim().min(2).max(100),
   tenantPhone: z.string().trim().min(10).max(15),
+  inviteCode: z.string().trim().regex(/^\d{6}$/).optional(),
   moveInDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD format"),
   agreedRent: z.number().positive(),
   securityDeposit: z.number().min(0).default(0),
   noticePeriodDays: z.number().int().min(0).max(180).default(30),
   kycR2Key: z.string().optional(),
+  initialInvoiceId: z.string().min(4).max(120).optional(),
+  initialBillingMonth: z.string().regex(/^\d{4}-\d{2}$/).optional(),
+  initialDueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 
 const joinByInviteSchema = z.object({
@@ -61,8 +66,25 @@ tenancyRoutes.post(
     }
 
     const now = new Date();
-    const tenancyId = crypto.randomUUID();
-    const inviteCode = generateSixDigitInviteCode();
+    const tenancyId = body.id ?? crypto.randomUUID();
+
+    // Idempotent check for offline-first retries
+    const existingTenancy = await db.query.tenancies.findFirst({ where: eq(tenancies.id, tenancyId) });
+    if (existingTenancy) {
+      return c.json(
+        {
+          id: existingTenancy.id,
+          inviteCode: existingTenancy.inviteCode,
+          roomNumber: match.room.roomNumber,
+          bedLabel: match.bed.bedLabel,
+          tenantName: existingTenancy.tenantName,
+          agreedRent: existingTenancy.agreedRent,
+        },
+        200,
+      );
+    }
+
+    const inviteCode = body.inviteCode ?? generateSixDigitInviteCode();
 
     await db.insert(tenancies).values({
       id: tenancyId,
@@ -88,6 +110,35 @@ tenancyRoutes.post(
       .update(beds)
       .set({ status: "OCCUPIED" })
       .where(eq(beds.id, body.bedId));
+
+    // Optionally seed the tenant's first monthly rent invoice with client UUID so offline payments sync cleanly
+    if (body.initialInvoiceId && body.initialBillingMonth && body.initialDueDate) {
+      const existingInv = await db.query.invoices.findFirst({
+        where: eq(invoices.id, body.initialInvoiceId),
+      });
+      if (!existingInv) {
+        await db.insert(invoices).values({
+          id: body.initialInvoiceId,
+          propertyId,
+          tenancyId,
+          billingMonth: body.initialBillingMonth,
+          totalAmount: body.agreedRent,
+          paidAmount: 0,
+          status: "DUE",
+          dueDate: body.initialDueDate,
+          createdAt: now,
+          updatedAt: now,
+        });
+        await db.insert(invoiceItems).values({
+          id: crypto.randomUUID(),
+          invoiceId: body.initialInvoiceId,
+          itemType: "RENT",
+          label: `Base Rent (${match.bed.bedLabel})`,
+          amount: body.agreedRent,
+          metadataJson: null,
+        });
+      }
+    }
 
     return c.json(
       {

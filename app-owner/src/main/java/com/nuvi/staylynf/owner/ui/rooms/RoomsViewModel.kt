@@ -199,6 +199,7 @@ class RoomsViewModel(
         monthlyRent: Double,
         securityDeposit: Double,
         noticePeriodDays: Int,
+        kycPhotoUri: String? = null,
     ): String {
         val propertyId = uiState.value.activePropertyId ?: return "000000"
         val room = getRoomById(roomId)
@@ -218,6 +219,8 @@ class RoomsViewModel(
                 monthlyRent = monthlyRent,
                 securityDeposit = securityDeposit,
                 noticePeriodDays = noticePeriodDays,
+                inviteCode = inviteCode,
+                kycPhotoUri = kycPhotoUri,
             )
         }
         return inviteCode

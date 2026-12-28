@@ -28,6 +28,7 @@ const createPropertySchema = z.object({
 const updatePropertySchema = createPropertySchema.partial();
 
 const createFloorSchema = z.object({
+  id: z.string().min(4).max(120).optional(),
   name: z.string().trim().min(1).max(50),
   wingLabel: z.string().trim().max(50).optional(),
   sortOrder: z.number().int().min(0).max(100).default(0),
@@ -188,7 +189,12 @@ propertyRoutes.post(
     const propertyId = c.req.param("propertyId");
     const body = c.req.valid("json");
     const db = createDb(c.env.DB);
-    const id = crypto.randomUUID();
+    const id = body.id ?? crypto.randomUUID();
+
+    const existing = await db.query.floors.findFirst({ where: eq(floors.id, id) });
+    if (existing) {
+      return c.json(existing, 200);
+    }
 
     await db.insert(floors).values({
       id,
