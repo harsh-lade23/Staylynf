@@ -145,65 +145,18 @@ class OwnerSyncRepository(
                 }
             }
 
-            // Pull Current Month Invoices + Line Items + Payments
+            // Pull Tenancies first so Invoices & Complaints can be enriched with tenantName & roomNumber
+            val roomNumberByBedId = mutableMapOf<String, String>()
             runCatching {
-                val monthKey = currentBillingMonthKey()
-                val invoices = apiService.getPropertyInvoices(propertyId, monthKey).invoices
-                if (invoices.isNotEmpty()) {
-                    database.billingDao().upsertInvoices(
-                        invoices.map { inv ->
-                            InvoiceEntity(
-                                id = inv.id,
-                                propertyId = inv.propertyId,
-                                tenancyId = inv.tenancyId,
-                                billingMonth = inv.billingMonth,
-                                totalAmount = inv.totalAmount,
-                                paidAmount = inv.paidAmount,
-                                status = inv.status,
-                                dueDate = inv.dueDate,
-                                syncState = SyncState.SYNCED.name,
-                            )
-                        },
-                    )
-                    val items = invoices.flatMap { inv ->
-                        inv.items.map { item ->
-                            InvoiceItemEntity(
-                                id = item.id,
-                                invoiceId = item.invoiceId,
-                                itemType = item.itemType,
-                                label = item.label,
-                                amount = item.amount,
-                                metadataJson = item.metadataJson,
-                            )
-                        }
-                    }
-                    if (items.isNotEmpty()) database.billingDao().upsertInvoiceItems(items)
-
-                    val payments = invoices.flatMap { inv ->
-                        inv.payments.map { p ->
-                            PaymentEntity(
-                                id = p.id,
-                                propertyId = p.propertyId,
-                                invoiceId = p.invoiceId,
-                                clientMutationId = p.clientMutationId,
-                                amount = p.amount,
-                                mode = p.mode,
-                                upiRef = p.upiRef,
-                                proofR2Key = p.proofR2Key,
-                                verificationStatus = p.verificationStatus,
-                                note = p.note,
-                                paidAtEpochMs = p.paidAt,
-                                syncState = SyncState.SYNCED.name,
-                            )
-                        }
-                    }
-                    if (payments.isNotEmpty()) database.billingDao().upsertPayments(payments)
+                val rooms = apiService.getRooms(propertyId).rooms
+                rooms.forEach { r ->
+                    r.beds.forEach { b -> roomNumberByBedId[b.id] = r.roomNumber }
                 }
             }
-
-            // Pull Tenancies (BUG-09)
+            val tenancyById = mutableMapOf<String, com.nuvi.staylynf.core.network.dto.TenancyDto>()
             runCatching {
                 val tenancies = apiService.getTenancies(propertyId).tenancies
+                tenancies.forEach { tenancyById[it.id] = it }
                 if (tenancies.isNotEmpty()) {
                     database.propertyDao().upsertTenancies(
                         tenancies.map { t ->
@@ -230,16 +183,83 @@ class OwnerSyncRepository(
                 }
             }
 
+            // Pull Current Month Invoices + Line Items + Payments
+            runCatching {
+                val monthKey = currentBillingMonthKey()
+                val invoices = apiService.getPropertyInvoices(propertyId, monthKey).invoices
+                if (invoices.isNotEmpty()) {
+                    database.billingDao().upsertInvoices(
+                        invoices.map { inv ->
+                            val tenant = tenancyById[inv.tenancyId]
+                            val roomNum = tenant?.let { roomNumberByBedId[it.bedId] }.orEmpty()
+                            InvoiceEntity(
+                                id = inv.id,
+                                propertyId = inv.propertyId,
+                                tenancyId = inv.tenancyId,
+                                tenantName = tenant?.tenantName.orEmpty(),
+                                roomNumber = roomNum,
+                                billingMonth = inv.billingMonth,
+                                totalAmount = inv.totalAmount,
+                                paidAmount = inv.paidAmount,
+                                status = inv.status,
+                                dueDate = inv.dueDate,
+                                syncState = SyncState.SYNCED.name,
+                            )
+                        },
+                    )
+                    val items = invoices.flatMap { inv ->
+                        inv.items.map { item ->
+                            InvoiceItemEntity(
+                                id = item.id,
+                                invoiceId = item.invoiceId,
+                                itemType = item.itemType,
+                                label = item.label,
+                                amount = item.amount,
+                                metadataJson = item.metadataJson,
+                            )
+                        }
+                    }
+                    if (items.isNotEmpty()) {
+                        database.billingDao().deleteInvoiceItemsForInvoices(invoices.map { it.id })
+                        database.billingDao().upsertInvoiceItems(items)
+                    }
+
+                    val payments = invoices.flatMap { inv ->
+                        inv.payments.map { p ->
+                            PaymentEntity(
+                                id = p.id,
+                                propertyId = p.propertyId,
+                                invoiceId = p.invoiceId,
+                                clientMutationId = p.clientMutationId,
+                                amount = p.amount,
+                                mode = p.mode,
+                                upiRef = p.upiRef,
+                                proofR2Key = p.proofR2Key,
+                                verificationStatus = p.verificationStatus,
+                                note = p.note,
+                                paidAtEpochMs = p.paidAt,
+                                syncState = SyncState.SYNCED.name,
+                            )
+                        }
+                    }
+                    if (payments.isNotEmpty()) database.billingDao().upsertPayments(payments)
+                }
+            }
+
             // Pull Complaints & Notices (BUG-09)
             runCatching {
                 val complaints = apiService.getComplaints(propertyId).complaints
                 if (complaints.isNotEmpty()) {
                     database.billingDao().upsertComplaints(
                         complaints.map { c ->
+                            val tenant = tenancyById[c.tenancyId]
+                            val roomNum = tenant?.let { roomNumberByBedId[it.bedId] }.orEmpty()
                             ComplaintEntity(
                                 id = c.id,
                                 propertyId = c.propertyId,
                                 tenancyId = c.tenancyId,
+                                tenantName = tenant?.tenantName.orEmpty(),
+                                roomNumber = roomNum,
                                 category = c.category,
                                 title = c.title,
                                 description = c.description,

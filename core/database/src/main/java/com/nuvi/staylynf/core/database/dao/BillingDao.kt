@@ -67,6 +67,9 @@ interface BillingDao {
     @Upsert
     suspend fun upsertInvoiceItems(items: List<InvoiceItemEntity>)
 
+    @Query("DELETE FROM invoice_items WHERE invoice_id IN (:invoiceIds)")
+    suspend fun deleteInvoiceItemsForInvoices(invoiceIds: List<String>)
+
     @Upsert
     suspend fun upsertPayments(items: List<PaymentEntity>)
 

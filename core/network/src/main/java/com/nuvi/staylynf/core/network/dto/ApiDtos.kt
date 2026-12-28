@@ -1,6 +1,61 @@
 package com.nuvi.staylynf.core.network.dto
 
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.longOrNull
+
+/**
+ * Accepts both numeric epoch milliseconds (e.g., `1766945820000`) and ISO-8601 UTC strings
+ * serialized by Drizzle ORM `Date` columns (e.g., `"2026-12-28T18:17:00.000Z"`).
+ */
+object EpochMillisSerializer : KSerializer<Long> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("EpochMillis", PrimitiveKind.LONG)
+
+    override fun serialize(encoder: Encoder, value: Long) {
+        encoder.encodeLong(value)
+    }
+
+    override fun deserialize(decoder: Decoder): Long {
+        val jsonDecoder = decoder as? JsonDecoder
+        if (jsonDecoder != null) {
+            val prim = jsonDecoder.decodeJsonElement() as? JsonPrimitive
+            prim?.longOrNull?.let { return it }
+            val text = prim?.content?.trim().orEmpty()
+            return parseIsoOrEpoch(text)
+        }
+        return decoder.decodeLong()
+    }
+
+    private fun parseIsoOrEpoch(raw: String): Long {
+        if (raw.isEmpty()) return 0L
+        raw.toLongOrNull()?.let { return it }
+        val patterns = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss'Z'",
+            "yyyy-MM-dd HH:mm:ss",
+        )
+        for (pattern in patterns) {
+            val parsed = runCatching {
+                SimpleDateFormat(pattern, Locale.US).apply {
+                    timeZone = TimeZone.getTimeZone("UTC")
+                }.parse(raw)?.time
+            }.getOrNull()
+            if (parsed != null) return parsed
+        }
+        return 0L
+    }
+}
 
 @Serializable
 data class HealthResponseDto(
@@ -156,6 +211,7 @@ data class PaymentDto(
     val proofR2Key: String? = null,
     val verificationStatus: String = "APPROVED",
     val note: String? = null,
+    @Serializable(with = EpochMillisSerializer::class)
     val paidAt: Long = 0L,
 )
 
@@ -216,7 +272,9 @@ data class ComplaintDto(
     val photoR2Key: String? = null,
     val status: String = "OPEN",
     val assignedToUserId: String? = null,
+    @Serializable(with = EpochMillisSerializer::class)
     val createdAt: Long = 0L,
+    @Serializable(with = EpochMillisSerializer::class)
     val updatedAt: Long = 0L,
 )
 
@@ -232,6 +290,7 @@ data class NoticeDto(
     val floorId: String? = null,
     val title: String,
     val body: String,
+    @Serializable(with = EpochMillisSerializer::class)
     val createdAt: Long = 0L,
 )
 
