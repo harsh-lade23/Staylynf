@@ -420,6 +420,7 @@ private fun AddRoomDialog(
     onSave: (roomNumber: String, floorName: String, isAc: Boolean, bedCount: Int, monthlyRent: Double) -> Unit,
 ) {
     var roomNumber by remember { mutableStateOf("") }
+    var roomNumberError by remember { mutableStateOf<String?>(null) }
     var floorName by remember { mutableStateOf(defaultFloor) }
     var bedCountText by remember { mutableStateOf("2") }
     var rentText by remember { mutableStateOf("9500") }
@@ -432,9 +433,13 @@ private fun AddRoomDialog(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 StayLynfTextField(
                     value = roomNumber,
-                    onValueChange = { roomNumber = it },
+                    onValueChange = {
+                        roomNumber = it
+                        roomNumberError = null
+                    },
                     label = "Room Number",
                     placeholder = "e.g., Room 202",
+                    errorText = roomNumberError,
                 )
                 StayLynfTextField(
                     value = floorName,
@@ -472,7 +477,11 @@ private fun AddRoomDialog(
             StayLynfPrimaryButton(
                 text = "Save Room",
                 onClick = {
-                    val number = roomNumber.trim().ifEmpty { "Room 105" }
+                    val number = roomNumber.trim()
+                    if (number.isEmpty()) {
+                        roomNumberError = "Please enter a room number (e.g., Room 101)"
+                        return@StayLynfPrimaryButton
+                    }
                     val beds = (bedCountText.toIntOrNull() ?: 2).coerceIn(1, 10)
                     val rent = rentText.toDoubleOrNull() ?: 9500.0
                     onSave(number, floorName.trim().ifEmpty { "Floor 1" }, isAc, beds, rent)

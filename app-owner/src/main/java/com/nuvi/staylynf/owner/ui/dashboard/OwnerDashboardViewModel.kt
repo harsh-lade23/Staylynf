@@ -141,7 +141,7 @@ class OwnerDashboardViewModel(
                                 add(
                                     DashboardActivityItem(
                                         id = "inv-${inv.id}",
-                                        title = "${inv.tenantName.ifBlank { "Tenant" }} • Paid ₹${inv.paidAmount.toInt()}",
+                                        title = "${inv.tenantName.ifBlank { "Tenant" }} • Paid ${com.nuvi.staylynf.core.common.IndianCurrencyFormatter.format(inv.paidAmount)}",
                                         subtitle = "${inv.roomNumber.ifBlank { "Room" }} • ${inv.status.replace('_', ' ')}",
                                         kind = ActivityKind.PAYMENT,
                                     ),
@@ -159,10 +159,14 @@ class OwnerDashboardViewModel(
                         }
                     }.take(5).toImmutableList()
 
+                    // BUG-18: Derive role strictly from real PropertyEntity.currentUserRole
+                    val resolvedRole = runCatching { UserRole.valueOf(activeProperty.currentUserRole) }
+                        .getOrDefault(UserRole.OWNER)
+
                     OwnerDashboardUiState(
                         propertyName = activeProperty.name,
-                        role = meta.role,
-                        isOnline = meta.pending == 0 && meta.error == null,
+                        role = resolvedRole,
+                        isOnline = meta.error == null,
                         isSyncing = meta.syncing,
                         syncError = meta.error,
                         pendingSyncCount = meta.pending,

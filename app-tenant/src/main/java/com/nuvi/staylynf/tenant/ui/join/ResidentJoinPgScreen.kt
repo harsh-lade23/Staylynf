@@ -332,6 +332,17 @@ fun ResidentJoinPgScreen(
                         enabled = !isBusy && uiState.inviteCode.length == 6 && uiState.isSignedIn,
                         modifier = Modifier.fillMaxWidth(),
                     )
+
+                    // BUG-15: Clear helper hint when user enters 6 digits before signing in
+                    if (!uiState.isSignedIn && uiState.inviteCode.length == 6) {
+                        Text(
+                            text = "Tap 'Continue with Google' above first to enable joining.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
         }

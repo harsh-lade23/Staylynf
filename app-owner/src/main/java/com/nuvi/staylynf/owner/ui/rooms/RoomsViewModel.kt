@@ -32,6 +32,7 @@ data class BedUiItem(
     val label: String,
     val status: BedStatus,
     val monthlyRent: Double,
+    val tenancyId: String? = null,
     val tenantName: String? = null,
     val tenantPhone: String? = null,
     val moveInDate: String? = null,
@@ -96,34 +97,52 @@ class RoomsViewModel(
                 flowOf(RoomsUiState())
             } else {
                 val propertyId = property.id
-                combine(
+                val monthKey = syncRepository.currentBillingMonthKey()
+                val baseRoomsFlow = combine(
                     database.propertyDao().observeFloors(propertyId),
                     database.propertyDao().observeRooms(propertyId),
                     database.propertyDao().observeBedsForProperty(propertyId),
                     database.propertyDao().observeTenancies(propertyId),
-                    combine(selectedFloor, selectedBedFilter) { f, b -> f to b },
-                ) { floors, rooms, beds, tenancies, filterPair ->
-                    val (curFloor, curBedFilter) = filterPair
-                    val floorNameById = floors.associate { it.id to it.name }
-                    val bedsByRoom = beds.groupBy { it.roomId }
-                    val tenancyByBed = tenancies
+                ) { floors, rooms, beds, tenancies ->
+                    RoomDataBundle(floors, rooms, beds, tenancies)
+                }
+                combine(
+                    baseRoomsFlow,
+                    database.billingDao().observeInvoicesForMonth(propertyId, monthKey),
+                    selectedFloor,
+                    selectedBedFilter,
+                ) { bundle, invoices, curFloor, curBedFilter ->
+                    val floorNameById = bundle.floors.associate { it.id to it.name }
+                    val bedsByRoom = bundle.beds.groupBy { it.roomId }
+                    val tenancyByBed = bundle.tenancies
                         .filter { it.status == "ACTIVE" || it.status == "ON_NOTICE" }
                         .associateBy { it.bedId }
+                    val invoiceByTenancy = invoices.associateBy { it.tenancyId }
 
-                    val roomItems = rooms.map { room ->
+                    val roomItems = bundle.rooms.map { room ->
                         val roomBeds = bedsByRoom[room.id].orEmpty().map { bed ->
                             val tenancy = tenancyByBed[bed.id]
+                            val inv = tenancy?.let { invoiceByTenancy[it.id] }
+                            // BUG-22: Compute real unpaid due from current month's invoice
+                            val realDue = if (inv != null) {
+                                (inv.totalAmount - inv.paidAmount).coerceAtLeast(0.0)
+                            } else if (tenancy != null) {
+                                tenancy.agreedRent
+                            } else {
+                                0.0
+                            }
                             BedUiItem(
                                 id = bed.id,
                                 label = bed.bedLabel,
                                 status = runCatching { BedStatus.valueOf(bed.status) }
                                     .getOrDefault(BedStatus.VACANT),
                                 monthlyRent = bed.effectiveRent,
+                                tenancyId = tenancy?.id,
                                 tenantName = tenancy?.tenantName ?: bed.activeTenantName,
                                 tenantPhone = tenancy?.tenantPhone,
                                 moveInDate = tenancy?.moveInDate,
                                 vacatingDate = tenancy?.moveOutDate,
-                                dueAmount = 0.0,
+                                dueAmount = realDue,
                             )
                         }.toImmutableList()
 
@@ -138,7 +157,7 @@ class RoomsViewModel(
                         )
                     }.toImmutableList()
 
-                    val floorLabels = (listOf("All") + floors.map { it.name })
+                    val floorLabels = (listOf("All") + bundle.floors.map { it.name })
                         .distinct()
                         .toImmutableList()
                     val effectiveFloor = if (curFloor in floorLabels) curFloor else "All"
@@ -158,6 +177,20 @@ class RoomsViewModel(
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = RoomsUiState(),
         )
+
+    private data class RoomDataBundle(
+        val floors: List<com.nuvi.staylynf.core.database.entity.FloorEntity>,
+        val rooms: List<com.nuvi.staylynf.core.database.entity.RoomEntity>,
+        val beds: List<com.nuvi.staylynf.core.database.entity.BedEntity>,
+        val tenancies: List<com.nuvi.staylynf.core.database.entity.TenancyEntity>,
+    )
+
+    fun markBedOnNotice(bedId: String) {
+        val propertyId = uiState.value.activePropertyId ?: return
+        viewModelScope.launch {
+            syncRepository.markOnNotice(propertyId, bedId)
+        }
+    }
 
     fun selectFloor(floorName: String) {
         selectedFloor.value = floorName

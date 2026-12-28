@@ -102,6 +102,7 @@ fun AddTenantScreen(
         monthlyRent: Double,
         securityDeposit: Double,
         noticePeriodDays: Int,
+        kycPhotoUri: String?,
     ) -> String,
     onDoneAfterInvite: () -> Unit,
     modifier: Modifier = Modifier,
@@ -190,6 +191,7 @@ fun AddTenantScreen(
                                     rentText.toDoubleOrNull() ?: defaultMonthlyRent,
                                     depositText.toDoubleOrNull() ?: defaultMonthlyRent,
                                     noticeDays,
+                                    kycPhotoUri?.toString(),
                                 )
                             },
                             modifier = Modifier.fillMaxWidth(),
@@ -535,6 +537,16 @@ fun AddTenantScreen(
                         copiedFeedback = true
                     },
                     leadingIcon = Icons.Outlined.ContentCopy,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                // BUG-26: Explicit Done button on Invite Code Sheet
+                StayLynfPrimaryButton(
+                    text = "Done",
+                    onClick = {
+                        generatedInviteCode = null
+                        onDoneAfterInvite()
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
 

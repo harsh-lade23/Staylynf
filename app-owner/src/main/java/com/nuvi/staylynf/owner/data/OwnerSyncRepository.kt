@@ -3,6 +3,7 @@ package com.nuvi.staylynf.owner.data
 import com.nuvi.staylynf.core.auth.StayLynfAuthManager
 import com.nuvi.staylynf.core.database.StayLynfDatabase
 import com.nuvi.staylynf.core.database.entity.BedEntity
+import com.nuvi.staylynf.core.database.entity.ComplaintEntity
 import com.nuvi.staylynf.core.database.entity.FloorEntity
 import com.nuvi.staylynf.core.database.entity.InvoiceEntity
 import com.nuvi.staylynf.core.database.entity.InvoiceItemEntity
@@ -197,6 +198,78 @@ class OwnerSyncRepository(
                         }
                     }
                     if (payments.isNotEmpty()) database.billingDao().upsertPayments(payments)
+                }
+            }
+
+            // Pull Tenancies (BUG-09)
+            runCatching {
+                val tenancies = apiService.getTenancies(propertyId).tenancies
+                if (tenancies.isNotEmpty()) {
+                    database.propertyDao().upsertTenancies(
+                        tenancies.map { t ->
+                            TenancyEntity(
+                                id = t.id,
+                                propertyId = t.propertyId,
+                                bedId = t.bedId,
+                                tenantUserId = t.tenantUserId,
+                                tenantName = t.tenantName,
+                                tenantPhone = t.tenantPhone,
+                                inviteCode = t.inviteCode,
+                                moveInDate = t.moveInDate,
+                                noticeDate = t.noticeDate,
+                                moveOutDate = t.moveOutDate,
+                                agreedRent = t.agreedRent,
+                                securityDeposit = t.securityDeposit,
+                                noticePeriodDays = t.noticePeriodDays,
+                                kycR2Key = t.kycR2Key,
+                                status = t.status,
+                                syncState = SyncState.SYNCED.name,
+                            )
+                        },
+                    )
+                }
+            }
+
+            // Pull Complaints & Notices (BUG-09)
+            runCatching {
+                val complaints = apiService.getComplaints(propertyId).complaints
+                if (complaints.isNotEmpty()) {
+                    database.billingDao().upsertComplaints(
+                        complaints.map { c ->
+                            ComplaintEntity(
+                                id = c.id,
+                                propertyId = c.propertyId,
+                                tenancyId = c.tenancyId,
+                                category = c.category,
+                                title = c.title,
+                                description = c.description,
+                                photoR2Key = c.photoR2Key,
+                                status = c.status,
+                                assignedToUserId = c.assignedToUserId,
+                                createdAtEpochMs = c.createdAt,
+                                updatedAtEpochMs = c.updatedAt,
+                                syncState = SyncState.SYNCED.name,
+                            )
+                        },
+                    )
+                }
+            }
+            runCatching {
+                val notices = apiService.getNotices(propertyId).notices
+                if (notices.isNotEmpty()) {
+                    database.billingDao().upsertNotices(
+                        notices.map { n ->
+                            NoticeEntity(
+                                id = n.id,
+                                propertyId = n.propertyId,
+                                floorId = n.floorId,
+                                title = n.title,
+                                body = n.body,
+                                createdAtEpochMs = n.createdAt,
+                                syncState = SyncState.SYNCED.name,
+                            )
+                        },
+                    )
                 }
             }
 
@@ -669,6 +742,127 @@ class OwnerSyncRepository(
             ),
         )
         syncCoordinator.requestImmediateSync()
+    }
+
+    /**
+     * BUG-11: Real Property Settings update (Room + PATCH /api/v1/properties/:propertyId).
+     */
+    suspend fun updatePropertySettings(
+        property: PropertyEntity,
+        newName: String = property.name,
+        newUpiId: String? = property.upiId,
+        newElectricityRate: Double = property.electricityRatePerUnit,
+        newBillingDay: Int = property.billingDay,
+    ) {
+        val cleanName = newName.trim().ifBlank { property.name }
+        val cleanUpi = newUpiId?.trim()?.ifBlank { null }
+        val clampedDay = newBillingDay.coerceIn(1, 28)
+        database.propertyDao().upsertProperty(
+            property.copy(
+                name = cleanName,
+                upiId = cleanUpi,
+                electricityRatePerUnit = newElectricityRate,
+                billingDay = clampedDay,
+                syncState = SyncState.PENDING.name,
+            ),
+        )
+        val upiPart = cleanUpi?.let { ""","upiId":"${escapeJson(it)}"""" } ?: ""
+        database.syncOutboxDao().enqueue(
+            SyncOutboxEntity(
+                clientMutationId = UUID.randomUUID().toString(),
+                entityType = "PROPERTY_UPDATE",
+                entityId = property.id,
+                endpointPath = "/api/v1/properties/${property.id}",
+                httpMethod = "PATCH",
+                payloadJson = """{"name":"${escapeJson(cleanName)}","electricityRatePerUnit":$newElectricityRate,"billingDay":$clampedDay$upiPart}""",
+                createdAtEpochMs = System.currentTimeMillis(),
+            ),
+        )
+        syncCoordinator.requestImmediateSync()
+    }
+
+    /**
+     * BUG-11: Real Caretaker / Warden RBAC invite (`POST /api/v1/properties/:propertyId/staff`).
+     */
+    suspend fun inviteWarden(propertyId: String, phoneDigits10: String) {
+        val phoneE164 = "+91${phoneDigits10.filter(Char::isDigit).takeLast(10)}"
+        database.syncOutboxDao().enqueue(
+            SyncOutboxEntity(
+                clientMutationId = UUID.randomUUID().toString(),
+                entityType = "STAFF_INVITE",
+                entityId = phoneE164,
+                endpointPath = "/api/v1/properties/$propertyId/staff",
+                httpMethod = "POST",
+                payloadJson = """{"phone":"$phoneE164","role":"WARDEN"}""",
+                createdAtEpochMs = System.currentTimeMillis(),
+            ),
+        )
+        syncCoordinator.requestImmediateSync()
+    }
+
+    /**
+     * BUG-07: Finalizes exit settlement in Room AND enqueues `POST .../settle-exit` to Cloudflare D1.
+     */
+    suspend fun settleExit(
+        propertyId: String,
+        tenancy: TenancyEntity,
+        bed: BedEntity?,
+        moveOutDateIso: String,
+        daysStayedInFinalMonth: Int,
+        totalDaysInMonth: Int,
+        finalElectricityShare: Double,
+        pendingPreviousDues: Double,
+        damageDeductions: Double,
+    ) {
+        database.propertyDao().upsertTenancies(
+            listOf(
+                tenancy.copy(
+                    moveOutDate = moveOutDateIso,
+                    status = TenancyStatus.EXITED.name,
+                    syncState = SyncState.PENDING.name,
+                ),
+            ),
+        )
+        if (bed != null) {
+            database.propertyDao().upsertBeds(
+                listOf(
+                    bed.copy(
+                        status = BedStatus.VACANT.name,
+                        activeTenancyId = null,
+                        activeTenantName = null,
+                    ),
+                ),
+            )
+        }
+        database.syncOutboxDao().enqueue(
+            SyncOutboxEntity(
+                clientMutationId = UUID.randomUUID().toString(),
+                entityType = "EXIT_SETTLEMENT",
+                entityId = tenancy.id,
+                endpointPath = "/api/v1/properties/$propertyId/tenancies/${tenancy.id}/settle-exit",
+                httpMethod = "POST",
+                payloadJson = """{"moveOutDate":"$moveOutDateIso","daysStayedInFinalMonth":$daysStayedInFinalMonth,"totalDaysInMonth":$totalDaysInMonth,"finalElectricityShare":$finalElectricityShare,"pendingPreviousDues":$pendingPreviousDues,"damageDeductions":$damageDeductions}""",
+                createdAtEpochMs = System.currentTimeMillis(),
+            ),
+        )
+        syncCoordinator.requestImmediateSync()
+    }
+
+    /**
+     * BUG-16: Marks an active tenant & bed as ON_NOTICE locally in Room.
+     */
+    suspend fun markOnNotice(propertyId: String, bedId: String) {
+        val todayIso = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val beds = database.propertyDao().observeBedsForProperty(propertyId).first()
+        val bed = beds.firstOrNull { it.id == bedId } ?: return
+        database.propertyDao().upsertBeds(listOf(bed.copy(status = BedStatus.ON_NOTICE.name)))
+        val tenancies = database.propertyDao().observeTenancies(propertyId).first()
+        val tenancy = tenancies.firstOrNull { it.bedId == bedId && it.status == TenancyStatus.ACTIVE.name }
+        if (tenancy != null) {
+            database.propertyDao().upsertTenancies(
+                listOf(tenancy.copy(status = TenancyStatus.ON_NOTICE.name, noticeDate = todayIso)),
+            )
+        }
     }
 
     private fun escapeJson(value: String): String =

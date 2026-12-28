@@ -175,3 +175,81 @@ data class MediaUploadResponseDto(
     val contentType: String,
     val sizeBytes: Long,
 )
+
+@Serializable
+data class TenanciesResponseDto(
+    val tenancies: List<TenancyDto> = emptyList(),
+)
+
+@Serializable
+data class TenancyDto(
+    val id: String,
+    val propertyId: String,
+    val bedId: String,
+    val tenantUserId: String? = null,
+    val tenantName: String,
+    val tenantPhone: String,
+    val inviteCode: String = "",
+    val moveInDate: String,
+    val noticeDate: String? = null,
+    val moveOutDate: String? = null,
+    val agreedRent: Double,
+    val securityDeposit: Double = 0.0,
+    val noticePeriodDays: Int = 30,
+    val kycR2Key: String? = null,
+    val status: String = "ACTIVE",
+)
+
+@Serializable
+data class ComplaintsResponseDto(
+    val complaints: List<ComplaintDto> = emptyList(),
+)
+
+@Serializable
+data class ComplaintDto(
+    val id: String,
+    val propertyId: String,
+    val tenancyId: String,
+    val category: String,
+    val title: String,
+    val description: String = "",
+    val photoR2Key: String? = null,
+    val status: String = "OPEN",
+    val assignedToUserId: String? = null,
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L,
+)
+
+@Serializable
+data class NoticesResponseDto(
+    val notices: List<NoticeDto> = emptyList(),
+)
+
+@Serializable
+data class NoticeDto(
+    val id: String,
+    val propertyId: String,
+    val floorId: String? = null,
+    val title: String,
+    val body: String,
+    val createdAt: Long = 0L,
+)
+
+@Serializable
+data class MyStayResponseDto(
+    val stay: MyStayDto? = null,
+)
+
+@Serializable
+data class MyStayDto(
+    val tenancyId: String,
+    val status: String = "ACTIVE",
+    val moveInDate: String = "",
+    val noticeDate: String? = null,
+    val agreedRent: Double = 0.0,
+    val securityDeposit: Double = 0.0,
+    val noticePeriodDays: Int = 30,
+    val roomNumber: String = "",
+    val bedLabel: String = "",
+    val property: PropertyDto? = null,
+)

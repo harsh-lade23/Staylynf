@@ -65,6 +65,7 @@ import com.nuvi.staylynf.core.model.SyncState
 import com.nuvi.staylynf.core.model.TenancyStatus
 import com.nuvi.staylynf.core.pdf.ExitSettlementPdfData
 import com.nuvi.staylynf.core.pdf.StayLynfPdfGenerator
+import com.nuvi.staylynf.owner.data.OwnerSyncRepository
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -79,6 +80,8 @@ import kotlin.math.abs
 @Composable
 fun ExitSettlementScreen(
     database: StayLynfDatabase,
+    syncRepository: OwnerSyncRepository,
+    tenancyId: String,
     tenantName: String,
     roomAndBed: String,
     pdfGenerator: StayLynfPdfGenerator,
@@ -105,8 +108,9 @@ fun ExitSettlementScreen(
         if (propertyId != null) database.propertyDao().observeBedsForProperty(propertyId) else flowOf(emptyList())
     }.collectAsStateWithLifecycle(initialValue = emptyList())
 
-    val matchedTenancy = remember(tenancies, tenantName) {
-        tenancies.firstOrNull { it.tenantName.equals(tenantName, ignoreCase = true) && it.status != TenancyStatus.EXITED.name }
+    val matchedTenancy = remember(tenancies, tenancyId, tenantName) {
+        tenancies.firstOrNull { it.id == tenancyId }
+            ?: tenancies.firstOrNull { it.tenantName.equals(tenantName, ignoreCase = true) && it.status != TenancyStatus.EXITED.name }
     }
 
     val calendar = remember { Calendar.getInstance() }
@@ -209,30 +213,21 @@ fun ExitSettlementScreen(
                             text = "Finalize & Vacate",
                             onClick = {
                                 scope.launch {
-                                    if (matchedTenancy != null) {
-                                        database.propertyDao().upsertTenancies(
-                                            listOf(
-                                                matchedTenancy.copy(
-                                                    moveOutDate = todayIso,
-                                                    status = TenancyStatus.EXITED.name,
-                                                    syncState = SyncState.PENDING.name,
-                                                ),
-                                            ),
-                                        )
+                                    if (matchedTenancy != null && propertyId != null) {
                                         val bed = beds.firstOrNull { it.id == matchedTenancy.bedId }
-                                        if (bed != null) {
-                                            database.propertyDao().upsertBeds(
-                                                listOf(
-                                                    bed.copy(
-                                                        status = BedStatus.VACANT.name,
-                                                        activeTenancyId = null,
-                                                        activeTenantName = null,
-                                                    ),
-                                                ),
-                                            )
-                                        }
+                                        syncRepository.settleExit(
+                                            propertyId = propertyId,
+                                            tenancy = matchedTenancy,
+                                            bed = bed,
+                                            moveOutDateIso = todayIso,
+                                            daysStayedInFinalMonth = daysStayed,
+                                            totalDaysInMonth = totalDaysInMonth,
+                                            finalElectricityShare = finalElectricity,
+                                            pendingPreviousDues = previousDues,
+                                            damageDeductions = damageDeduction,
+                                        )
                                     }
-                                    snackbarHostState.showSnackbar("Settlement finalized & bed marked Vacant")
+                                    snackbarHostState.showSnackbar("Settlement finalized & queued for sync")
                                     onFinalized()
                                 }
                             },

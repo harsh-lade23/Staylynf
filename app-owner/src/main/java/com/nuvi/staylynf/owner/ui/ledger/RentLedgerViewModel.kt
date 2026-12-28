@@ -23,6 +23,9 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 
 enum class LedgerFilter {
     ALL,
@@ -111,13 +114,30 @@ class RentLedgerViewModel(
 
     private val searchQuery = MutableStateFlow("")
     private val selectedFilter = MutableStateFlow(LedgerFilter.ALL)
-    private val monthKey = syncRepository.currentBillingMonthKey()
-    private val monthLabel = syncRepository.currentBillingMonthLabel()
+    // BUG-17: Support real previous/next month navigation
+    private val monthOffset = MutableStateFlow(0)
 
-    val uiState: StateFlow<RentLedgerUiState> = database.propertyDao()
-        .observeProperties()
-        .flatMapLatest { properties ->
-            val property = properties.firstOrNull()
+    private fun monthKeyForOffset(offset: Int): Pair<String, String> {
+        val cal = Calendar.getInstance().apply { add(Calendar.MONTH, offset) }
+        val key = SimpleDateFormat("yyyy-MM", Locale.US).format(cal.time)
+        val label = SimpleDateFormat("MMMM yyyy", Locale.US).format(cal.time)
+        return key to label
+    }
+
+    fun selectPreviousMonth() {
+        monthOffset.value -= 1
+    }
+
+    fun selectNextMonth() {
+        monthOffset.value += 1
+    }
+
+    val uiState: StateFlow<RentLedgerUiState> = combine(
+        database.propertyDao().observeProperties(),
+        monthOffset,
+    ) { properties, offset -> properties.firstOrNull() to monthKeyForOffset(offset) }
+        .flatMapLatest { (property, monthPair) ->
+            val (monthKey, monthLabel) = monthPair
             if (property == null) {
                 flowOf(RentLedgerUiState(billingMonthLabel = monthLabel))
             } else {
@@ -160,7 +180,7 @@ class RentLedgerViewModel(
 
                         val summary = when (status) {
                             InvoiceStatus.PAID -> "Paid in full"
-                            InvoiceStatus.PARTIAL -> "Paid ₹${inv.paidAmount.toInt()} / ₹${inv.totalAmount.toInt()}"
+                            InvoiceStatus.PARTIAL -> "Paid ${com.nuvi.staylynf.core.common.IndianCurrencyFormatter.format(inv.paidAmount)} / ${com.nuvi.staylynf.core.common.IndianCurrencyFormatter.format(inv.totalAmount)}"
                             InvoiceStatus.PENDING_VERIFICATION -> "UPI proof pending approval"
                             else -> "Due by ${inv.dueDate}"
                         }
@@ -195,7 +215,7 @@ class RentLedgerViewModel(
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = RentLedgerUiState(billingMonthLabel = monthLabel),
+            initialValue = RentLedgerUiState(billingMonthLabel = monthKeyForOffset(0).second),
         )
 
     fun onSearchChange(query: String) {
