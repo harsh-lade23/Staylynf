@@ -5,22 +5,24 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.nuvi.staylynf.core.database.StayLynfDatabase
-import com.nuvi.staylynf.core.database.entity.PaymentEntity
-import com.nuvi.staylynf.core.database.entity.SyncOutboxEntity
 import com.nuvi.staylynf.core.model.BillingCalculator
 import com.nuvi.staylynf.core.model.InvoiceStatus
 import com.nuvi.staylynf.core.model.PaymentMode
 import com.nuvi.staylynf.core.model.PaymentVerificationStatus
 import com.nuvi.staylynf.core.model.SyncState
-import com.nuvi.staylynf.core.sync.SyncCoordinator
+import com.nuvi.staylynf.owner.data.OwnerSyncRepository
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.util.UUID
 
 enum class LedgerFilter {
     ALL,
@@ -70,10 +72,11 @@ data class InvoiceUiItem(
 
 @Immutable
 data class RentLedgerUiState(
-    val billingMonthLabel: String = "December 2026",
+    val activePropertyId: String? = null,
+    val billingMonthLabel: String = "",
     val searchQuery: String = "",
     val selectedFilter: LedgerFilter = LedgerFilter.ALL,
-    val invoices: ImmutableList<InvoiceUiItem>,
+    val invoices: ImmutableList<InvoiceUiItem> = persistentListOf(),
 ) {
     val filteredInvoices: ImmutableList<InvoiceUiItem>
         get() = invoices
@@ -98,244 +101,186 @@ data class RentLedgerUiState(
     val upiReviewCount: Int get() = invoices.count { it.status == InvoiceStatus.PENDING_VERIFICATION }
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class RentLedgerViewModel(
     private val database: StayLynfDatabase,
-    private val syncCoordinator: SyncCoordinator,
+    private val syncRepository: OwnerSyncRepository,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(sampleInitialLedger())
-    val uiState: StateFlow<RentLedgerUiState> = _uiState.asStateFlow()
+    private val searchQuery = MutableStateFlow("")
+    private val selectedFilter = MutableStateFlow(LedgerFilter.ALL)
+    private val monthKey = syncRepository.currentBillingMonthKey()
+    private val monthLabel = syncRepository.currentBillingMonthLabel()
+
+    val uiState: StateFlow<RentLedgerUiState> = database.propertyDao()
+        .observeProperties()
+        .flatMapLatest { properties ->
+            val property = properties.firstOrNull()
+            if (property == null) {
+                flowOf(RentLedgerUiState(billingMonthLabel = monthLabel))
+            } else {
+                val propertyId = property.id
+                combine(
+                    database.billingDao().observeInvoicesForMonth(propertyId, monthKey),
+                    database.billingDao().observeInvoiceItemsForProperty(propertyId),
+                    database.billingDao().observePaymentsForProperty(propertyId),
+                    combine(searchQuery, selectedFilter) { q, f -> q to f },
+                ) { invoices, allItems, allPayments, filterPair ->
+                    val (query, filter) = filterPair
+                    val itemsByInvoice = allItems.groupBy { it.invoiceId }
+                    val paymentsByInvoice = allPayments.groupBy { it.invoiceId }
+
+                    val uiInvoices = invoices.map { inv ->
+                        val lines = itemsByInvoice[inv.id].orEmpty().map {
+                            InvoiceLineUi(label = it.label, amount = it.amount)
+                        }.ifEmpty {
+                            listOf(InvoiceLineUi(label = "Monthly Rent", amount = inv.totalAmount))
+                        }.toImmutableList()
+
+                        val payments = paymentsByInvoice[inv.id].orEmpty().map { p ->
+                            PaymentEntryUi(
+                                id = p.id,
+                                amount = p.amount,
+                                mode = runCatching { PaymentMode.valueOf(p.mode) }
+                                    .getOrDefault(PaymentMode.CASH),
+                                subtitle = p.note ?: "${p.mode} payment",
+                                upiRef = p.upiRef,
+                                verificationStatus = runCatching {
+                                    PaymentVerificationStatus.valueOf(p.verificationStatus)
+                                }.getOrDefault(PaymentVerificationStatus.APPROVED),
+                                syncState = runCatching { SyncState.valueOf(p.syncState) }
+                                    .getOrDefault(SyncState.SYNCED),
+                            )
+                        }.toImmutableList()
+
+                        val status = runCatching { InvoiceStatus.valueOf(inv.status) }
+                            .getOrDefault(InvoiceStatus.DUE)
+
+                        val summary = when (status) {
+                            InvoiceStatus.PAID -> "Paid in full"
+                            InvoiceStatus.PARTIAL -> "Paid ₹${inv.paidAmount.toInt()} / ₹${inv.totalAmount.toInt()}"
+                            InvoiceStatus.PENDING_VERIFICATION -> "UPI proof pending approval"
+                            else -> "Due by ${inv.dueDate}"
+                        }
+
+                        InvoiceUiItem(
+                            id = inv.id,
+                            tenantName = inv.tenantName.ifBlank { "Tenant" },
+                            roomLabel = inv.roomNumber.ifBlank { "Room" },
+                            billingMonthLabel = "$monthLabel Invoice",
+                            summarySubtitle = summary,
+                            overdueLabel = if (status == InvoiceStatus.OVERDUE) "Overdue" else null,
+                            items = lines,
+                            payments = payments,
+                            status = status,
+                            syncState = runCatching { SyncState.valueOf(inv.syncState) }
+                                .getOrDefault(SyncState.SYNCED),
+                        )
+                    }.toImmutableList()
+
+                    RentLedgerUiState(
+                        activePropertyId = propertyId,
+                        billingMonthLabel = monthLabel,
+                        searchQuery = query,
+                        selectedFilter = filter,
+                        invoices = uiInvoices,
+                    )
+                }
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = RentLedgerUiState(billingMonthLabel = monthLabel),
+        )
 
     fun onSearchChange(query: String) {
-        _uiState.update { it.copy(searchQuery = query) }
+        searchQuery.value = query
     }
 
     fun onFilterSelect(filter: LedgerFilter) {
-        _uiState.update { it.copy(selectedFilter = filter) }
+        selectedFilter.value = filter
     }
 
     fun getInvoiceById(invoiceId: String): InvoiceUiItem? =
-        _uiState.value.invoices.firstOrNull { it.id == invoiceId }
+        uiState.value.invoices.firstOrNull { it.id == invoiceId }
 
-    /**
-     * Records an offline-first Cash / UPI / Bank payment:
-     * 1. Updates UI state immediately (<16ms) with `SyncState.PENDING` badge.
-     * 2. Atomically writes PaymentEntity + SyncOutboxEntity in Room @Transaction.
-     * 3. Triggers WorkManagerSyncCoordinator to sync when online.
-     */
     fun recordPayment(
         invoiceId: String,
         amount: Double,
         mode: PaymentMode,
         note: String,
     ) {
-        val paymentId = UUID.randomUUID().toString()
-        val clientMutationId = UUID.randomUUID().toString()
-        val nowMs = System.currentTimeMillis()
-
-        var computedNewStatus = InvoiceStatus.PARTIAL
-
-        _uiState.update { state ->
-            val updated = state.invoices.map { inv ->
-                if (inv.id != invoiceId) inv
-                else {
-                    val newEntry = PaymentEntryUi(
-                        id = paymentId,
-                        amount = amount,
-                        mode = mode,
-                        subtitle = note.ifBlank { "Recorded offline • Just now" },
-                        verificationStatus = PaymentVerificationStatus.APPROVED,
-                        syncState = SyncState.PENDING,
-                    )
-                    val newPayments = (listOf(newEntry) + inv.payments).toImmutableList()
-                    val newApprovedTotal = newPayments
-                        .filter { it.verificationStatus == PaymentVerificationStatus.APPROVED }
-                        .sumOf { it.amount }
-                    val hasPending = newPayments.any {
-                        it.verificationStatus == PaymentVerificationStatus.PENDING_APPROVAL
-                    }
-                    computedNewStatus = BillingCalculator.computeInvoiceStatus(
-                        totalAmount = inv.totalAmount,
-                        approvedPaidAmount = newApprovedTotal,
-                        hasPendingUpiProof = hasPending,
-                        isPastDueDate = inv.overdueLabel != null,
-                    )
-                    inv.copy(
-                        payments = newPayments,
-                        status = computedNewStatus,
-                        syncState = SyncState.PENDING,
-                    )
-                }
-            }.toImmutableList()
-            state.copy(invoices = updated)
+        val propertyId = uiState.value.activePropertyId ?: return
+        val invoice = getInvoiceById(invoiceId) ?: return
+        val newApprovedTotal = invoice.approvedPaidAmount + amount
+        val hasPending = invoice.payments.any {
+            it.verificationStatus == PaymentVerificationStatus.PENDING_APPROVAL
         }
+        val newStatus = BillingCalculator.computeInvoiceStatus(
+            totalAmount = invoice.totalAmount,
+            approvedPaidAmount = newApprovedTotal,
+            hasPendingUpiProof = hasPending,
+            isPastDueDate = invoice.overdueLabel != null,
+        )
 
-        // Persist atomically into Room + sync_outbox and enqueue WorkManager
         viewModelScope.launch {
-            val payloadJson = """{"clientMutationId":"$clientMutationId","amount":$amount,"mode":"${mode.name}","note":"${note.replace("\"", "'")}"}"""
-            database.billingDao().recordOfflinePaymentTransaction(
-                payment = PaymentEntity(
-                    id = paymentId,
-                    propertyId = "active-property",
-                    invoiceId = invoiceId,
-                    clientMutationId = clientMutationId,
-                    amount = amount,
-                    mode = mode.name,
-                    note = note.ifBlank { null },
-                    paidAtEpochMs = nowMs,
-                    syncState = SyncState.PENDING.name,
-                ),
-                updatedInvoiceStatus = computedNewStatus.name,
-                outboxEntry = SyncOutboxEntity(
-                    clientMutationId = clientMutationId,
-                    entityType = "PAYMENT",
-                    entityId = paymentId,
-                    endpointPath = "/api/v1/properties/active-property/invoices/$invoiceId/payments",
-                    httpMethod = "POST",
-                    payloadJson = payloadJson,
-                    createdAtEpochMs = nowMs,
-                ),
+            syncRepository.recordOfflinePayment(
+                propertyId = propertyId,
+                invoiceId = invoiceId,
+                amount = amount,
+                mode = mode,
+                note = note,
+                updatedInvoiceStatus = newStatus,
             )
-            syncCoordinator.requestImmediateSync()
         }
     }
 
     fun verifyTenantUpiPayment(invoiceId: String, paymentId: String, approve: Boolean) {
-        _uiState.update { state ->
-            val updated = state.invoices.map { inv ->
-                if (inv.id != invoiceId) inv
-                else {
-                    val newPayments = inv.payments.map { p ->
-                        if (p.id != paymentId) p
-                        else p.copy(
-                            verificationStatus = if (approve) {
-                                PaymentVerificationStatus.APPROVED
-                            } else {
-                                PaymentVerificationStatus.REJECTED
-                            },
-                        )
-                    }.toImmutableList()
-
-                    val approvedTotal = newPayments
-                        .filter { it.verificationStatus == PaymentVerificationStatus.APPROVED }
-                        .sumOf { it.amount }
-                    val hasPending = newPayments.any {
-                        it.verificationStatus == PaymentVerificationStatus.PENDING_APPROVAL
-                    }
-                    val newStatus = BillingCalculator.computeInvoiceStatus(
-                        totalAmount = inv.totalAmount,
-                        approvedPaidAmount = approvedTotal,
-                        hasPendingUpiProof = hasPending,
-                        isPastDueDate = inv.overdueLabel != null,
-                    )
-                    inv.copy(payments = newPayments, status = newStatus)
-                }
-            }.toImmutableList()
-            state.copy(invoices = updated)
+        val propertyId = uiState.value.activePropertyId ?: return
+        val invoice = getInvoiceById(invoiceId) ?: return
+        val updatedPayments = invoice.payments.map { p ->
+            if (p.id != paymentId) p
+            else p.copy(
+                verificationStatus = if (approve) {
+                    PaymentVerificationStatus.APPROVED
+                } else {
+                    PaymentVerificationStatus.REJECTED
+                },
+            )
         }
-    }
+        val approvedTotal = updatedPayments
+            .filter { it.verificationStatus == PaymentVerificationStatus.APPROVED }
+            .sumOf { it.amount }
+        val hasPending = updatedPayments.any {
+            it.verificationStatus == PaymentVerificationStatus.PENDING_APPROVAL
+        }
+        val newStatus = BillingCalculator.computeInvoiceStatus(
+            totalAmount = invoice.totalAmount,
+            approvedPaidAmount = approvedTotal,
+            hasPendingUpiProof = hasPending,
+            isPastDueDate = invoice.overdueLabel != null,
+        )
 
-    private fun sampleInitialLedger(): RentLedgerUiState {
-        val list = listOf(
-            InvoiceUiItem(
-                id = "inv-rohan",
-                tenantName = "Rohan Sharma",
-                roomLabel = "Rm 201",
-                billingMonthLabel = "December 2026 Invoice",
-                summarySubtitle = "Rent ₹9,500 + Elec ₹620",
-                items = listOf(
-                    InvoiceLineUi("Base Rent", 9500.0),
-                    InvoiceLineUi("Room 201 Electricity (65 units)", 620.0),
-                ).toImmutableList(),
-                payments = listOf(
-                    PaymentEntryUi(
-                        id = "pay-rohan-upi",
-                        amount = 10120.0,
-                        mode = PaymentMode.UPI,
-                        subtitle = "Uploaded by Rohan • Today, 10:15 AM",
-                        upiRef = "434298112",
-                        verificationStatus = PaymentVerificationStatus.PENDING_APPROVAL,
-                    ),
-                ).toImmutableList(),
-                status = InvoiceStatus.PENDING_VERIFICATION,
-            ),
-            InvoiceUiItem(
-                id = "inv-kabir",
-                tenantName = "Kabir Verma",
-                roomLabel = "Rm 104",
-                billingMonthLabel = "December 2026 Invoice",
-                summarySubtitle = "Paid ₹5,000 / ₹10,678",
-                items = listOf(
-                    InvoiceLineUi("Base Rent", 9500.0),
-                    InvoiceLineUi("Room 104 Electricity (185 units × ₹9.50 ÷ 2 tenants, 31 days)", 878.0),
-                    InvoiceLineUi("Laundry Add-on", 300.0),
-                ).toImmutableList(),
-                payments = listOf(
-                    PaymentEntryUi(
-                        id = "pay-kabir-cash",
-                        amount = 5000.0,
-                        mode = PaymentMode.CASH,
-                        subtitle = "Dec 5 • Recorded by Warden",
-                        verificationStatus = PaymentVerificationStatus.APPROVED,
-                        syncState = SyncState.PENDING,
-                    ),
-                    PaymentEntryUi(
-                        id = "pay-kabir-upi",
-                        amount = 5678.0,
-                        mode = PaymentMode.UPI,
-                        subtitle = "Uploaded by Kabir • Today, 11:20 AM",
-                        upiRef = "434219881",
-                        verificationStatus = PaymentVerificationStatus.PENDING_APPROVAL,
-                    ),
-                ).toImmutableList(),
-                status = InvoiceStatus.PARTIAL,
-                syncState = SyncState.PENDING,
-            ),
-            InvoiceUiItem(
-                id = "inv-siddharth",
-                tenantName = "Siddharth Nair",
-                roomLabel = "Rm 302",
-                billingMonthLabel = "December 2026 Invoice",
-                summarySubtitle = "Rent ₹9,500 + Elec ₹350",
-                overdueLabel = "6d Overdue",
-                items = listOf(
-                    InvoiceLineUi("Base Rent", 9500.0),
-                    InvoiceLineUi("Room 302 Electricity", 350.0),
-                ).toImmutableList(),
-                payments = emptyList<PaymentEntryUi>().toImmutableList(),
-                status = InvoiceStatus.OVERDUE,
-            ),
-            InvoiceUiItem(
-                id = "inv-aarav",
-                tenantName = "Aarav Mehta",
-                roomLabel = "Rm 101",
-                billingMonthLabel = "December 2026 Invoice",
-                summarySubtitle = "Paid in full",
-                items = listOf(InvoiceLineUi("Base Rent", 9500.0)).toImmutableList(),
-                payments = listOf(
-                    PaymentEntryUi(
-                        id = "pay-aarav-upi",
-                        amount = 9500.0,
-                        mode = PaymentMode.UPI,
-                        subtitle = "Dec 3 • Verified UPI",
-                        upiRef = "433910023",
-                        verificationStatus = PaymentVerificationStatus.APPROVED,
-                    ),
-                ).toImmutableList(),
-                status = InvoiceStatus.PAID,
-            ),
-        ).toImmutableList()
-
-        return RentLedgerUiState(invoices = list)
+        viewModelScope.launch {
+            syncRepository.verifyTenantUpiPayment(
+                propertyId = propertyId,
+                invoiceId = invoiceId,
+                paymentId = paymentId,
+                approve = approve,
+                newPaidAmount = approvedTotal,
+                newInvoiceStatus = newStatus,
+            )
+        }
     }
 
     class Factory(
         private val database: StayLynfDatabase,
-        private val syncCoordinator: SyncCoordinator,
+        private val syncRepository: OwnerSyncRepository,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return RentLedgerViewModel(database, syncCoordinator) as T
+            return RentLedgerViewModel(database, syncRepository) as T
         }
     }
 }

@@ -23,6 +23,7 @@ class OwnerMainActivity : ComponentActivity() {
                     apiService = ownerApp.apiService,
                     database = ownerApp.database,
                     syncCoordinator = ownerApp.syncCoordinator,
+                    syncRepository = ownerApp.syncRepository,
                     pdfGenerator = ownerApp.pdfGenerator,
                 )
             }

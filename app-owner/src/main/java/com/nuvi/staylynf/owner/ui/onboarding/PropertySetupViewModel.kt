@@ -4,11 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.nuvi.staylynf.core.database.StayLynfDatabase
-import com.nuvi.staylynf.core.database.entity.FloorEntity
-import com.nuvi.staylynf.core.database.entity.PropertyEntity
-import com.nuvi.staylynf.core.database.entity.RoomTypeEntity
-import com.nuvi.staylynf.core.model.SyncState
+import com.nuvi.staylynf.owner.data.OwnerSyncRepository
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -17,7 +13,6 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.util.UUID
 
 @Immutable
 data class PropertySetupUiState(
@@ -37,7 +32,7 @@ sealed interface PropertySetupEffect {
 }
 
 class PropertySetupViewModel(
-    private val database: StayLynfDatabase,
+    private val syncRepository: OwnerSyncRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PropertySetupUiState())
@@ -83,55 +78,14 @@ class PropertySetupViewModel(
 
         viewModelScope.launch {
             _uiState.update { it.copy(isSaving = true) }
-            val propertyId = UUID.randomUUID().toString()
             val rate = current.electricityRateText.toDoubleOrNull() ?: 9.5
 
-            // Offline-first local write: persists Property + starter Floor 1 + 2 starter Room Types immediately
-            val dao = database.propertyDao()
-            dao.upsertProperty(
-                PropertyEntity(
-                    id = propertyId,
-                    ownerId = "dev-owner-1",
-                    name = current.propertyName.trim(),
-                    address = current.cityAndLocality.trim(),
-                    city = current.cityAndLocality.trim(),
-                    upiId = current.ownerUpiId.trim().ifBlank { null },
-                    electricityRatePerUnit = rate,
-                    billingDay = current.rentDueDay,
-                    syncState = SyncState.PENDING.name,
-                ),
-            )
-            dao.upsertFloors(
-                listOf(
-                    FloorEntity(
-                        id = UUID.randomUUID().toString(),
-                        propertyId = propertyId,
-                        name = "Floor 1",
-                        sortOrder = 1,
-                    ),
-                ),
-            )
-            dao.upsertRoomTypes(
-                listOf(
-                    RoomTypeEntity(
-                        id = UUID.randomUUID().toString(),
-                        propertyId = propertyId,
-                        name = "AC 2-Sharing",
-                        defaultBedCapacity = 2,
-                        defaultMonthlyRent = 9500.0,
-                        amenitiesJson = """["AC","WIFI","ATTACHED_BATH"]""",
-                        isDefault = true,
-                    ),
-                    RoomTypeEntity(
-                        id = UUID.randomUUID().toString(),
-                        propertyId = propertyId,
-                        name = "Non-AC 3-Sharing",
-                        defaultBedCapacity = 3,
-                        defaultMonthlyRent = 7000.0,
-                        amenitiesJson = """["WIFI"]""",
-                        isDefault = false,
-                    ),
-                ),
+            val propertyId = syncRepository.createProperty(
+                name = current.propertyName,
+                cityAndLocality = current.cityAndLocality,
+                upiId = current.ownerUpiId,
+                electricityRatePerUnit = rate,
+                billingDay = current.rentDueDay,
             )
 
             _uiState.update { it.copy(isSaving = false) }
@@ -139,10 +93,10 @@ class PropertySetupViewModel(
         }
     }
 
-    class Factory(private val database: StayLynfDatabase) : ViewModelProvider.Factory {
+    class Factory(private val syncRepository: OwnerSyncRepository) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return PropertySetupViewModel(database) as T
+            return PropertySetupViewModel(syncRepository) as T
         }
     }
 }

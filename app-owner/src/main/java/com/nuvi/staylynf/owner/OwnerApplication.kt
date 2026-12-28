@@ -10,6 +10,7 @@ import com.nuvi.staylynf.core.sync.OutboxSyncEngine
 import com.nuvi.staylynf.core.sync.SyncCoordinator
 import com.nuvi.staylynf.core.sync.SyncDependenciesProvider
 import com.nuvi.staylynf.core.sync.WorkManagerSyncCoordinator
+import com.nuvi.staylynf.owner.data.OwnerSyncRepository
 
 /**
  * Application entry point & clean dependency container for StayLynf Manager (:app-owner).
@@ -27,6 +28,9 @@ class OwnerApplication : Application() {
         private set
 
     lateinit var syncCoordinator: SyncCoordinator
+        private set
+
+    lateinit var syncRepository: OwnerSyncRepository
         private set
 
     lateinit var pdfGenerator: StayLynfPdfGenerator
@@ -53,6 +57,12 @@ class OwnerApplication : Application() {
             apiService = apiService,
         )
         syncCoordinator = WorkManagerSyncCoordinator(this)
+        syncRepository = OwnerSyncRepository(
+            authManager = authManager,
+            database = database,
+            apiService = apiService,
+            syncCoordinator = syncCoordinator,
+        )
         pdfGenerator = StayLynfPdfGenerator(this)
     }
 

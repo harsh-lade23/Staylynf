@@ -53,6 +53,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvi.staylynf.core.auth.StayLynfAuthManager
 import com.nuvi.staylynf.core.database.StayLynfDatabase
 import com.nuvi.staylynf.core.designsystem.component.StatusPill
 import com.nuvi.staylynf.core.designsystem.component.StatusTone
@@ -61,6 +62,7 @@ import com.nuvi.staylynf.core.designsystem.component.StayLynfPrimaryButton
 import com.nuvi.staylynf.core.designsystem.component.StayLynfTextField
 import com.nuvi.staylynf.core.designsystem.theme.StayLynfTheme
 import com.nuvi.staylynf.core.sync.SyncCoordinator
+import com.nuvi.staylynf.owner.data.OwnerSyncRepository
 import kotlinx.coroutines.launch
 
 /**
@@ -69,8 +71,10 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StaffSettingsScreen(
+    authManager: StayLynfAuthManager,
     database: StayLynfDatabase,
     syncCoordinator: SyncCoordinator,
+    syncRepository: OwnerSyncRepository,
     onBack: () -> Unit,
     onLogout: () -> Unit,
     modifier: Modifier = Modifier,
@@ -79,6 +83,11 @@ fun StaffSettingsScreen(
     val pendingCount by database.syncOutboxDao()
         .observePendingCount()
         .collectAsStateWithLifecycle(initialValue = 0)
+    val properties by database.propertyDao()
+        .observeProperties()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val activeProperty = properties.firstOrNull()
+    val currentUser by authManager.currentUser.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var showInviteDialog by remember { mutableStateOf(false) }
@@ -155,8 +164,15 @@ fun StaffSettingsScreen(
                     }
                     TextButton(
                         onClick = {
-                            syncCoordinator.requestImmediateSync()
-                            scope.launch { snackbarHostState.showSnackbar("Background sync triggered") }
+                            scope.launch {
+                                val res = syncRepository.pullAllForActiveProperty()
+                                val msg = if (res.isSuccess) {
+                                    "Synced with Cloudflare D1"
+                                } else {
+                                    "Offline — queued for background sync"
+                                }
+                                snackbarHostState.showSnackbar(msg)
+                            }
                         },
                     ) {
                         Text("Sync Now", style = MaterialTheme.typography.labelLarge, color = semantic.syncing)
@@ -186,6 +202,11 @@ fun StaffSettingsScreen(
             }
 
             StayLynfCard(modifier = Modifier.fillMaxWidth()) {
+                val ownerTitle = currentUser?.displayName?.takeIf { it.isNotBlank() } ?: "PG Owner"
+                val ownerContact = currentUser?.phoneNumber
+                    ?: currentUser?.email
+                    ?: "Signed in"
+                val initials = ownerTitle.split(" ").mapNotNull { it.firstOrNull()?.uppercaseChar() }.take(2).joinToString("").ifBlank { "PG" }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -197,17 +218,24 @@ fun StaffSettingsScreen(
                             .background(semantic.mintTeal),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("SK", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                        Text(initials, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                     }
                     Column {
-                        Text("Suresh Kumar • Caretaker/Warden", style = MaterialTheme.typography.titleMedium)
-                        Text("+91 98765 43210", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("$ownerTitle • Owner", style = MaterialTheme.typography.titleMedium)
+                        Text(ownerContact, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
                 HorizontalDivider(thickness = 1.dp, color = semantic.cardBorder)
                 Spacer(modifier = Modifier.height(12.dp))
+
+                Text(
+                    text = "Default Caretaker / Warden RBAC Preset",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
 
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -230,18 +258,30 @@ fun StaffSettingsScreen(
                 border = BorderStroke(1.dp, semantic.cardBorder),
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
+                    val propertyLabel = buildString {
+                        append(activeProperty?.name ?: "No property configured")
+                        activeProperty?.upiId?.takeIf { it.isNotBlank() }?.let {
+                            append(" • ")
+                            append(it)
+                        }
+                    }
+                    val billingLabel = if (activeProperty != null) {
+                        "₹${String.format(java.util.Locale.US, "%.2f", activeProperty.electricityRatePerUnit)} / unit • Due ${activeProperty.billingDay}th of month"
+                    } else {
+                        "Configure in Property Setup"
+                    }
                     SettingsRow(
                         icon = Icons.Outlined.Apartment,
                         title = "PG Profile & UPI ID",
-                        subtitle = "GreenView Residency • greenview@okaxis",
-                        onClick = { scope.launch { snackbarHostState.showSnackbar("PG Profile editor ready") } },
+                        subtitle = propertyLabel,
+                        onClick = { scope.launch { snackbarHostState.showSnackbar("PG Profile: $propertyLabel") } },
                     )
                     HorizontalDivider(thickness = 1.dp, color = semantic.cardBorder)
                     SettingsRow(
                         icon = Icons.Outlined.Bolt,
                         title = "Default Electricity Rate & Billing Day",
-                        subtitle = "₹9.50 / unit • Due 5th of month",
-                        onClick = { scope.launch { snackbarHostState.showSnackbar("Billing defaults editor ready") } },
+                        subtitle = billingLabel,
+                        onClick = { scope.launch { snackbarHostState.showSnackbar("Billing: $billingLabel") } },
                     )
                     HorizontalDivider(thickness = 1.dp, color = semantic.cardBorder)
                     SettingsRow(
